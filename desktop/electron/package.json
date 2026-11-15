@@ -1,0 +1,93 @@
+{
+  "name": "kibotai-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "KibotAI desktop app. Bundles the Next.js server and keeps agents running from the tray.",
+  "main": "main.js",
+  "author": "KibotAI",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "electron .",
+    "start": "electron .",
+    "icons": "node scripts/icon.mjs",
+    "dist:win": "npm run icons && electron-builder --win nsis msi --publish never",
+    "dist:mac": "npm run icons && electron-builder --mac dmg --publish never",
+    "dist:linux": "npm run icons && electron-builder --linux AppImage --publish never"
+  },
+  "dependencies": {
+    "electron-updater": "^6.6.2"
+  },
+  "devDependencies": {
+    "electron": "^45.3.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "app.kibotai.desktop",
+    "productName": "KibotAI",
+    "asar": true,
+    "publish": {
+      "provider": "github",
+      "owner": "kibotai",
+      "repo": "kibotai"
+    },
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "offline.html",
+      "logic.mjs",
+      "host-server.mjs",
+      "prepare-data.mjs",
+      "schema.sql",
+      "build/icon.png",
+      "package.json"
+    ],
+    "extraResources": [
+      { "from": "../helper.mjs", "to": "helper.mjs" },
+      { "from": "../policy.mjs", "to": "policy.mjs" },
+      { "from": "schema.sql", "to": "schema.sql" },
+      { "from": "../../.next/standalone", "to": "standalone" },
+      { "from": "../../.next/static", "to": "standalone/.next/static" },
+      { "from": "../../public", "to": "standalone/public" }
+    ],
+    "win": {
+      "icon": "build/icon.png",
+      "signAndEditExecutable": false,
+      "target": [
+        { "target": "nsis", "arch": ["x64"] },
+        { "target": "msi", "arch": ["x64"] }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "allowElevation": true,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "KibotAI",
+      "uninstallDisplayName": "KibotAI"
+    },
+    "msi": {
+      "oneClick": false,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "KibotAI"
+    },
+    "mac": {
+      "icon": "build/icon.png",
+      "target": ["dmg"],
+      "category": "public.app-category.productivity"
+    },
+    "linux": {
+      "icon": "build/icon.png",
+      "target": ["AppImage"],
+      "category": "Utility"
+    }
+  }
+}
