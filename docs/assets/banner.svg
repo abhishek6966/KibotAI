@@ -1,40 +1,66 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="420" viewBox="0 0 1200 420" role="img" aria-label="KibotAI">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="280" viewBox="0 0 1200 280" role="img" aria-label="KibotAI — Every AI model and tool. Your keys, one workspace.">
   <title>KibotAI</title>
   <defs>
     <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#f7f4ee"/>
-      <stop offset="1" stop-color="#e7f3ec"/>
+      <stop offset="0%" stop-color="#050c1c">
+        <animate attributeName="stop-color" values="#050c1c;#0b1b33;#06261c;#050c1c" dur="12s" repeatCount="indefinite"/>
+      </stop>
+      <stop offset="50%" stop-color="#0a1a30">
+        <animate attributeName="stop-color" values="#0a1a30;#12304a;#0c3b32;#0a1a30" dur="12s" repeatCount="indefinite"/>
+      </stop>
+      <stop offset="100%" stop-color="#071428">
+        <animate attributeName="stop-color" values="#071428;#10243c;#0a2a22;#071428" dur="12s" repeatCount="indefinite"/>
+      </stop>
+      <animate attributeName="x1" values="0;1;0" dur="16s" repeatCount="indefinite"/>
+      <animate attributeName="y2" values="1;0;1" dur="18s" repeatCount="indefinite"/>
     </linearGradient>
-    <style>
-      .bob { animation: bob 3.2s ease-in-out infinite; }
-      @keyframes bob { 50% { transform: translateY(-8px); } }
-    </style>
+    <linearGradient id="sheen" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#7ec8ff" stop-opacity="0"/>
+      <stop offset="0.45" stop-color="#7ec8ff" stop-opacity="0.18"/>
+      <stop offset="1" stop-color="#10b981" stop-opacity="0"/>
+      <animate attributeName="x1" values="-1;1" dur="7s" repeatCount="indefinite"/>
+      <animate attributeName="x2" values="0;2" dur="7s" repeatCount="indefinite"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0.15" y1="0.05" x2="0.9" y2="1">
+      <stop offset="0" stop-color="#d7f1ff"/>
+      <stop offset="1" stop-color="#1b3a66"/>
+    </linearGradient>
+    <clipPath id="type">
+      <rect x="168" y="148" width="0" height="44" rx="4">
+        <animate attributeName="width" values="0;0;820;820" keyTimes="0;0.08;0.55;1" dur="7s" repeatCount="indefinite"/>
+      </rect>
+    </clipPath>
+    <filter id="soft" x="-20%" y="-40%" width="140%" height="180%">
+      <feGaussianBlur stdDeviation="8" result="b"/>
+      <feMerge>
+        <feMergeNode in="b"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
   </defs>
-  <rect width="1200" height="420" fill="url(#sky)"/>
-  <g class="bob">
-    <ellipse cx="210" cy="210" rx="92" ry="78" fill="#1c1915">
-      <animate attributeName="cy" values="210;202;210" dur="3.2s" repeatCount="indefinite"/>
-    </ellipse>
-    <ellipse cx="176" cy="200" rx="22" ry="18" fill="#f7f4ee">
-      <animate attributeName="ry" values="18;2;18" dur="3.6s" repeatCount="indefinite"/>
-    </ellipse>
-    <ellipse cx="244" cy="200" rx="22" ry="18" fill="#f7f4ee">
-      <animate attributeName="ry" values="18;2;18" dur="3.6s" repeatCount="indefinite"/>
-    </ellipse>
-    <circle cx="176" cy="202" r="6" fill="#0f6b4c"/>
-    <circle cx="244" cy="202" r="6" fill="#0f6b4c"/>
+  <rect width="1200" height="280" rx="28" fill="url(#sky)"/>
+  <rect width="1200" height="280" rx="28" fill="url(#sheen)"/>
+  <g transform="translate(28 78) scale(0.22)" filter="url(#soft)">
+    <path d="M384 173 C 460 173 580 250 627 345 C 650 385 610 500 548 580 C 500 630 430 638 384 638 C 338 638 268 630 220 580 C 158 500 118 385 141 345 C 188 250 308 173 384 173 Z" fill="#07101f" stroke="url(#rim)" stroke-width="10" stroke-linejoin="round"/>
+    <path fill="#f4fbff" d="M222 356c5-8 13-9 24-3l75 43c11 6 16 17 13 28-3 12-13 19-24 20-11 1-19-5-31-10l-33-14c-10-4-16-12-21-26l-7-25c-2-5 0-10 4-13Z"/>
+    <path fill="#f4fbff" d="M546 356c-5-8-13-9-24-3l-75 43c-11 6-16 17-13 28 3 12 13 19 24 20 11 1 19-5 31-10l33-14c10-4 16-12 21-26l7-25c2-5 0-10-4-13Z"/>
   </g>
-  <text x="360" y="190" fill="#1c1915" font-family="Georgia, serif" font-size="84" font-weight="700">KibotAI</text>
-  <text x="364" y="246" fill="#5c564c" font-family="Segoe UI, sans-serif" font-size="26">One workspace. Your keys. The right model.</text>
-  <g fill="#0f6b4c">
-    <circle cx="372" cy="300" r="6">
-      <animate attributeName="opacity" values="0.3;1;0.3" dur="1.8s" repeatCount="indefinite"/>
+  <text x="168" y="118" fill="#f8fafc" font-family="ui-sans-serif, system-ui, Segoe UI, Helvetica, Arial, sans-serif" font-size="64" font-weight="700" letter-spacing="-1.5">KibotAI</text>
+  <text x="168" y="178" fill="#c8e6ff" font-family="ui-sans-serif, system-ui, Segoe UI, Helvetica, Arial, sans-serif" font-size="26" clip-path="url(#type)">Every AI model and tool. Your keys, one workspace.</text>
+  <rect x="168" y="156" width="3" height="26" rx="1.5" fill="#7ec8ff">
+    <animate attributeName="x" values="168;168;978;978" keyTimes="0;0.08;0.55;1" dur="7s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values="1;0;1" dur="0.7s" repeatCount="indefinite"/>
+  </rect>
+  <g fill="#10b981">
+    <circle cx="172" cy="232" r="5">
+      <animate attributeName="opacity" values="0.25;1;0.25" dur="1.6s" repeatCount="indefinite"/>
     </circle>
-    <circle cx="396" cy="300" r="6">
-      <animate attributeName="opacity" values="0.3;1;0.3" dur="1.8s" begin="0.3s" repeatCount="indefinite"/>
+    <circle cx="192" cy="232" r="5">
+      <animate attributeName="opacity" values="0.25;1;0.25" dur="1.6s" begin="0.25s" repeatCount="indefinite"/>
     </circle>
-    <circle cx="420" cy="300" r="6">
-      <animate attributeName="opacity" values="0.3;1;0.3" dur="1.8s" begin="0.6s" repeatCount="indefinite"/>
+    <circle cx="212" cy="232" r="5">
+      <animate attributeName="opacity" values="0.25;1;0.25" dur="1.6s" begin="0.5s" repeatCount="indefinite"/>
     </circle>
   </g>
+  <text x="232" y="238" fill="#94a3b8" font-family="ui-sans-serif, system-ui, Segoe UI, Helvetica, Arial, sans-serif" font-size="16">Northstar routes each task · your keys stay on this machine</text>
 </svg>
