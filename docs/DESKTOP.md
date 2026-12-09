@@ -15,15 +15,16 @@ npm run desktop:dev
 `desktop:dev` opens the window and starts the local server when port 47231 is free. If a server is already listening, the window attaches to it and the desktop host token is not injected into that process. Quit that server and run `desktop:dev` again to use tray actions.
 
 ```bash
+npm run dist:win
 npm run desktop:build:win
 npm run desktop:build:mac
 npm run desktop:build:linux
 npm run desktop:smoke
 ```
 
-Windows produces an NSIS `.exe` and an `.msi` under `desktop/electron/dist`. macOS produces a `.dmg`. Linux produces an AppImage. Installers add a Start menu shortcut and a desktop shortcut. The taskbar and tray use `desktop/electron/build/icon.png`.
+Windows produces an NSIS installer and a portable `.exe` under `desktop/electron/dist`. On a Windows machine, `npx electron-builder --win msi` also builds an MSI. `npm run dist:win` is the CI-agnostic path (Next standalone, then electron-builder). An unsigned build triggers SmartScreen. macOS produces a `.dmg`. Linux produces an AppImage. Installers add a Start menu shortcut and a desktop shortcut. The taskbar and tray use `desktop/electron/build/icon.png`.
 
-A Windows installer has to be built on Windows, or on Linux with 32-bit Wine. This environment can package `KibotAI.exe` but cannot run the 32-bit NSIS and WiX tools, so the installer itself is produced by the Desktop workflow.
+On Linux, NSIS needs 32-bit Wine (`wine32`) as well as `wine64`. `npm run dist:win` builds the NSIS installer and the portable exe. The build is unsigned.
 
 ## Where data lives
 

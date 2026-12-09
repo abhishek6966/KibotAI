@@ -1,3 +1,4 @@
+-- Generated from prisma/schema.prisma by scripts/generate-sqlite-schema.mjs. Do not edit by hand.
 -- CreateTable
 CREATE TABLE "User" (
     "id" TEXT NOT NULL PRIMARY KEY,
@@ -7,6 +8,7 @@ CREATE TABLE "User" (
     "plan" TEXT NOT NULL DEFAULT 'Free',
     "allowance" INTEGER NOT NULL DEFAULT 500000,
     "onboarded" BOOLEAN NOT NULL DEFAULT false,
+    "brandJson" TEXT NOT NULL DEFAULT '',
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -99,6 +101,9 @@ CREATE TABLE "Message" (
     "provider" TEXT,
     "status" TEXT NOT NULL DEFAULT 'complete',
     "attachmentsJson" TEXT NOT NULL DEFAULT '[]',
+    "replyToId" TEXT,
+    "quote" TEXT NOT NULL DEFAULT '',
+    "reactions" TEXT NOT NULL DEFAULT '[]',
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT "Message_conversationId_fkey" FOREIGN KEY ("conversationId") REFERENCES "Conversation" ("id") ON DELETE CASCADE ON UPDATE CASCADE
 );
@@ -114,6 +119,7 @@ CREATE TABLE "Agent" (
     "tools" TEXT NOT NULL DEFAULT '[]',
     "permissionsJson" TEXT NOT NULL DEFAULT '{}',
     "mascot" TEXT NOT NULL,
+    "voiceJson" TEXT NOT NULL DEFAULT '{"voice":"alloy","rate":1,"pushToTalk":false}',
     "templateKey" TEXT,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT "Agent_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE CASCADE ON UPDATE CASCADE
@@ -144,6 +150,9 @@ CREATE TABLE "Memory" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "agentId" TEXT NOT NULL,
     "content" TEXT NOT NULL,
+    "scope" TEXT NOT NULL DEFAULT 'agent',
+    "kind" TEXT NOT NULL DEFAULT 'note',
+    "embeddingJson" TEXT NOT NULL DEFAULT '',
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT "Memory_agentId_fkey" FOREIGN KEY ("agentId") REFERENCES "Agent" ("id") ON DELETE CASCADE ON UPDATE CASCADE
 );
@@ -221,7 +230,63 @@ CREATE TABLE "AgentMessage" (
     "kind" TEXT NOT NULL,
     "body" TEXT NOT NULL,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "runId" TEXT NOT NULL DEFAULT '',
     CONSTRAINT "AgentMessage_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE "AgentApproval" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "userId" TEXT NOT NULL,
+    "agentId" TEXT NOT NULL,
+    "conversationId" TEXT NOT NULL,
+    "runId" TEXT NOT NULL,
+    "actionJson" TEXT NOT NULL,
+    "description" TEXT NOT NULL,
+    "status" TEXT NOT NULL DEFAULT 'pending',
+    "result" TEXT NOT NULL DEFAULT '',
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "resolvedAt" DATETIME,
+    CONSTRAINT "AgentApproval_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT "AgentApproval_agentId_fkey" FOREIGN KEY ("agentId") REFERENCES "Agent" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT "AgentApproval_conversationId_fkey" FOREIGN KEY ("conversationId") REFERENCES "Conversation" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE "AgentRunLock" (
+    "agentId" TEXT NOT NULL PRIMARY KEY,
+    "userId" TEXT NOT NULL,
+    "runId" TEXT NOT NULL,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "AgentRunLock_agentId_fkey" FOREIGN KEY ("agentId") REFERENCES "Agent" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT "AgentRunLock_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE "AgentRun" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "userId" TEXT NOT NULL,
+    "agentId" TEXT NOT NULL,
+    "goal" TEXT NOT NULL,
+    "status" TEXT NOT NULL DEFAULT 'running',
+    "step" INTEGER NOT NULL DEFAULT 0,
+    "budgetJson" TEXT NOT NULL DEFAULT '{}',
+    "stateJson" TEXT NOT NULL DEFAULT '{}',
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" DATETIME NOT NULL,
+    CONSTRAINT "AgentRun_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE "InboxNote" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "userId" TEXT NOT NULL,
+    "title" TEXT NOT NULL,
+    "body" TEXT NOT NULL,
+    "href" TEXT NOT NULL DEFAULT '',
+    "read" BOOLEAN NOT NULL DEFAULT false,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "InboxNote_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE CASCADE ON UPDATE CASCADE
 );
 
 -- CreateTable
@@ -233,6 +298,32 @@ CREATE TABLE "AgentAudit" (
     "decision" TEXT NOT NULL,
     "detail" TEXT NOT NULL DEFAULT '',
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- CreateTable
+CREATE TABLE "OAuthApp" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "userId" TEXT NOT NULL,
+    "provider" TEXT NOT NULL,
+    "clientId" TEXT NOT NULL,
+    "secretCipher" TEXT NOT NULL,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "OAuthApp_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE "OAuthToken" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "userId" TEXT NOT NULL,
+    "connectorId" TEXT NOT NULL,
+    "accountLabel" TEXT NOT NULL DEFAULT '',
+    "accessCipher" TEXT NOT NULL,
+    "refreshCipher" TEXT NOT NULL DEFAULT '',
+    "expiresAt" DATETIME,
+    "scope" TEXT NOT NULL DEFAULT '',
+    "status" TEXT NOT NULL DEFAULT 'connected',
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "OAuthToken_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE CASCADE ON UPDATE CASCADE
 );
 
 -- CreateTable
@@ -339,11 +430,32 @@ CREATE TABLE "Deck" (
     "size" TEXT NOT NULL DEFAULT 'Standard',
     "count" INTEGER NOT NULL DEFAULT 5,
     "outlineJson" TEXT NOT NULL DEFAULT '[]',
+    "planJson" TEXT NOT NULL DEFAULT '',
     "status" TEXT NOT NULL DEFAULT 'outline',
     "activityAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" DATETIME NOT NULL,
     CONSTRAINT "Deck_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE "DesignSignature" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "userId" TEXT NOT NULL,
+    "deckId" TEXT NOT NULL DEFAULT '',
+    "signature" TEXT NOT NULL,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "DesignSignature_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE "MediaObject" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "userId" TEXT NOT NULL,
+    "mime" TEXT NOT NULL,
+    "bytes" BLOB NOT NULL,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "MediaObject_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE CASCADE ON UPDATE CASCADE
 );
 
 -- CreateTable
@@ -437,7 +549,37 @@ CREATE UNIQUE INDEX "VaultAsset_userId_name_key" ON "VaultAsset"("userId", "name
 CREATE INDEX "AgentMessage_userId_createdAt_idx" ON "AgentMessage"("userId", "createdAt");
 
 -- CreateIndex
+CREATE INDEX "AgentMessage_userId_runId_createdAt_idx" ON "AgentMessage"("userId", "runId", "createdAt");
+
+-- CreateIndex
+CREATE INDEX "AgentApproval_userId_status_createdAt_idx" ON "AgentApproval"("userId", "status", "createdAt");
+
+-- CreateIndex
+CREATE INDEX "AgentApproval_runId_status_idx" ON "AgentApproval"("runId", "status");
+
+-- CreateIndex
+CREATE INDEX "AgentRunLock_userId_createdAt_idx" ON "AgentRunLock"("userId", "createdAt");
+
+-- CreateIndex
+CREATE INDEX "AgentRunLock_runId_idx" ON "AgentRunLock"("runId");
+
+-- CreateIndex
+CREATE INDEX "AgentRun_userId_status_idx" ON "AgentRun"("userId", "status");
+
+-- CreateIndex
+CREATE INDEX "AgentRun_agentId_updatedAt_idx" ON "AgentRun"("agentId", "updatedAt");
+
+-- CreateIndex
+CREATE INDEX "InboxNote_userId_read_createdAt_idx" ON "InboxNote"("userId", "read", "createdAt");
+
+-- CreateIndex
 CREATE INDEX "AgentAudit_userId_createdAt_idx" ON "AgentAudit"("userId", "createdAt");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "OAuthApp_userId_provider_key" ON "OAuthApp"("userId", "provider");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "OAuthToken_userId_connectorId_key" ON "OAuthToken"("userId", "connectorId");
 
 -- CreateIndex
 CREATE INDEX "ConnectorGrant_userId_idx" ON "ConnectorGrant"("userId");
@@ -464,8 +606,13 @@ CREATE INDEX "Website_userId_idx" ON "Website"("userId");
 CREATE INDEX "Deck_userId_idx" ON "Deck"("userId");
 
 -- CreateIndex
+CREATE INDEX "DesignSignature_userId_signature_idx" ON "DesignSignature"("userId", "signature");
+
+-- CreateIndex
+CREATE INDEX "MediaObject_userId_idx" ON "MediaObject"("userId");
+
+-- CreateIndex
 CREATE INDEX "Document_userId_idx" ON "Document"("userId");
 
 -- CreateIndex
 CREATE INDEX "TeamRun_userId_idx" ON "TeamRun"("userId");
-

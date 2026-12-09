@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { apiUser, fail, unauthorized } from "@/lib/server/http";
+import { blocksLocalShell } from "@/lib/runtime/hosted";
 
 const schema = z.object({
   action: z.enum(["startup", "notify", "open", "chrome", "read", "write", "command"]),
@@ -17,6 +18,7 @@ const schema = z.object({
 });
 
 function hostEnv() {
+  if (blocksLocalShell()) return null;
   const url = process.env.KIBOTAI_HOST_URL;
   const token = process.env.KIBOTAI_HOST_TOKEN;
   if (!url || !token) return null;

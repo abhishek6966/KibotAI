@@ -54,10 +54,20 @@ export function AgentWizard() {
   const [preview, setPreview] = useState<MascotState>("idle");
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
+  const [modelRef, setModelRef] = useState("auto");
+  const [memory, setMemory] = useState("");
+  const [routine, setRoutine] = useState("every Monday 9am");
+  const [voice, setVoice] = useState("alloy");
   const last = QUESTIONS.length + 1;
 
   useEffect(() => {
-    void fetch("/api/agents").then((response) => response.json()).then((body) => setTemplates(body.templates ?? [])).catch(() => setTemplates([]));
+    void fetch("/api/agents").then((response) => response.json()).then((body) => {
+      const list = (body.templates ?? []) as Template[];
+      setTemplates(list);
+      const key = new URLSearchParams(window.location.search).get("template");
+      const chosen = key ? list.find((item) => item.key === key) : undefined;
+      if (chosen) apply(chosen);
+    }).catch(() => setTemplates([]));
   }, []);
 
   function apply(template: Template) {
@@ -83,7 +93,18 @@ export function AgentWizard() {
     const response = await fetch("/api/agents", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, instructions: `${instructions}\n\n${brief}`, mascot, tools }),
+      body: JSON.stringify({
+        name,
+        instructions: `${instructions}\n\n${brief}`,
+        mascot,
+        tools,
+        modelRef,
+        voice: { voice, rate: 1, pushToTalk: false },
+        memory: memory || undefined,
+        routine: routine ? { cron: routine, prompt: `Run ${name}'s routine.` } : undefined,
+        permissions: Object.fromEntries(tools.map((tool) => [tool, "allow"])),
+        skills: ["presentation-designer"],
+      }),
     });
     const body = await response.json();
     if (!response.ok) return setError(body.error || "Could not create the agent.");
@@ -143,6 +164,10 @@ export function AgentWizard() {
           </Card>
           <Card className="grid gap-3">
             <Field label="Name"><TextInput value={name} onChange={(event) => setName(event.target.value)} /></Field>
+            <Field label="Model"><TextInput aria-label="Model" value={modelRef} onChange={(event) => setModelRef(event.target.value)} placeholder="auto" /></Field>
+            <Field label="Voice"><TextInput aria-label="Voice" value={voice} onChange={(event) => setVoice(event.target.value)} /></Field>
+            <Field label="Memory"><TextArea aria-label="Memory" value={memory} onChange={(event) => setMemory(event.target.value)} placeholder="Remember that…" className="min-h-16" /></Field>
+            <Field label="Routine"><TextInput aria-label="Routine" value={routine} onChange={(event) => setRoutine(event.target.value)} placeholder="every Monday 9am" /></Field>
             <div className="flex flex-wrap gap-2">{tools.map((tool) => <Badge key={tool}>{tool}</Badge>)}</div>
             <div className="flex flex-wrap gap-2">{MASCOT_BODIES.map((body) => <Button key={body} size="sm" variant="secondary" onClick={() => setMascot((current) => ({ ...current, body }))}>{body}</Button>)}</div>
             <div className="flex flex-wrap gap-2">{MASCOT_EARS.map((ears) => <Button key={ears} size="sm" variant="secondary" onClick={() => setMascot((current) => ({ ...current, ears }))}>{ears}</Button>)}</div>

@@ -4,10 +4,16 @@ import { extractFacts } from "@/lib/memory/text";
 import { advanceFold, parseFold, renderFold, serializeFold } from "@/lib/memory/fold";
 import { routeSkills, skillGuidance, type SkillPrefs } from "@/lib/skills/router";
 import type { ChatMessage } from "@/lib/providers/types";
+import { isPostgresUrl } from "@/lib/db/provider";
 
 let ftsReady = false;
 
+function searchOnSqlite() {
+  return !isPostgresUrl(process.env.DATABASE_URL);
+}
+
 export async function ensureSearch() {
+  if (!searchOnSqlite()) return;
   if (ftsReady) return;
   await prisma.$executeRawUnsafe(
     `CREATE VIRTUAL TABLE IF NOT EXISTS search_fts USING fts5(docId UNINDEXED, userId UNINDEXED, title, body, tokenize='porter')`,
@@ -16,19 +22,28 @@ export async function ensureSearch() {
 }
 
 export async function indexDocument(input: { userId: string; kind: string; refId: string; title: string; body: string }) {
-  await ensureSearch();
   const existing = await prisma.searchDoc.findFirst({ where: { userId: input.userId, kind: input.kind, refId: input.refId } });
   const doc = existing
     ? await prisma.searchDoc.update({ where: { id: existing.id }, data: { title: input.title, body: input.body.slice(0, 20_000) } })
     : await prisma.searchDoc.create({ data: { ...input, body: input.body.slice(0, 20_000) } });
-  await prisma.$executeRawUnsafe(`DELETE FROM search_fts WHERE docId = ?`, doc.id);
-  await prisma.$executeRawUnsafe(`INSERT INTO search_fts (docId, userId, title, body) VALUES (?, ?, ?, ?)`, doc.id, input.userId, input.title, doc.body);
+  if (searchOnSqlite()) {
+    await ensureSearch();
+    await prisma.$executeRawUnsafe(`DELETE FROM search_fts WHERE docId = ?`, doc.id);
+    await prisma.$executeRawUnsafe(`INSERT INTO search_fts (docId, userId, title, body) VALUES (?, ?, ?, ?)`, doc.id, input.userId, input.title, doc.body);
+  }
   return doc.id;
 }
 
 export async function searchMemory(userId: string, query: string) {
   const cleaned = query.replace(/["'*^():{}]/g, " ").trim();
   if (cleaned.length < 2) return [];
+  if (!searchOnSqlite()) {
+    const docs = await prisma.searchDoc.findMany({
+      where: { userId, OR: [{ title: { contains: cleaned.slice(0, 40) } }, { body: { contains: cleaned.slice(0, 40) } }] },
+      take: 8,
+    });
+    return docs.map((doc) => ({ docId: doc.id, title: doc.title, snippet: doc.body.slice(0, 180) }));
+  }
   try {
     await ensureSearch();
     const match = cleaned.split(/\s+/).slice(0, 6).map((word) => `"${word.replace(/"/g, "")}"`).join(" OR ");
@@ -50,6 +65,19 @@ export async function searchChatMemory(userId: string, conversationId: string, q
   const stopWords = new Set(["about", "and", "are", "can", "for", "from", "how", "is", "the", "what", "when", "where", "which", "who", "why", "with", "you"]);
   const terms = query.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu)?.filter((word) => !stopWords.has(word)).slice(0, 6) ?? [];
   if (!terms.length) return [];
+  if (!searchOnSqlite()) {
+    const docs = await prisma.searchDoc.findMany({
+      where: {
+        userId,
+        kind: "chat",
+        refId: { not: conversationId },
+        OR: terms.flatMap((term) => [{ title: { contains: term } }, { body: { contains: term } }]),
+      },
+      orderBy: { createdAt: "desc" },
+      take: 6,
+    });
+    return docs.map((doc) => ({ docId: doc.id, title: doc.title, snippet: doc.body.slice(0, 180) }));
+  }
   try {
     await ensureSearch();
     const match = terms.map((word) => `"${word.replace(/"/g, "")}"`).join(" OR ");

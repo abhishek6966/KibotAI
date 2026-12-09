@@ -7,6 +7,7 @@ import { prisma } from "@/lib/db";
 import { apiUser, fail, unauthorized } from "@/lib/server/http";
 import { isSystemPath, scaffoldPlan } from "@/lib/terminal/policy";
 import { permissionMap } from "@/lib/agents/permissions";
+import { blocksLocalShell } from "@/lib/runtime/hosted";
 
 const schema = z.object({
   name: z.string().trim().min(1).max(80),
@@ -17,6 +18,7 @@ const schema = z.object({
 export async function POST(request: Request) {
   const user = await apiUser();
   if (!user) return unauthorized();
+  if (blocksLocalShell()) return fail(new Error("Local folders are off on a hosted deploy."), 403);
   try {
     const body = schema.parse(await request.json());
     const agent = await prisma.agent.findFirst({ where: { userId: user.id } });

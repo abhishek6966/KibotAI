@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import type { MascotConfig, MascotState } from "@/lib/mascot";
 
-export function Mascot({ config, state = "idle", size = 72, label }: { config: MascotConfig; state?: MascotState; size?: number; label?: string }) {
+export function Mascot({ config, state = "idle", size = 72, label, level = 0 }: { config: MascotConfig; state?: MascotState; size?: number; label?: string; level?: number }) {
   const reduce = useReducedMotion();
   const svg = useRef<SVGSVGElement>(null);
   const [gaze, setGaze] = useState({ x: 0, y: 0 });
@@ -30,9 +30,12 @@ export function Mascot({ config, state = "idle", size = 72, label }: { config: M
   }, [reduce]);
   const bob = reduce ? undefined : state === "error" ? { rotate: [0, -8, 6, 0] } : state === "success" ? { y: [0, -12, 0] } : state === "sleeping" ? { y: [0, 3, 0] } : state === "working" ? { y: [0, -3, 0] } : { y: [0, -2, 0] };
   const eyesOpen = state !== "sleeping";
-  const mouth = state === "error" ? "M46 86 q14  -8 28 0" : state === "talking" ? "M48 82 q12 14 24 0 q-12 6 -24 0" : state === "success" ? "M44 80 q16 16 32 0" : "M50 84 q10 8 20 0";
+  const mouth = state === "error" ? "M46 86 q14  -8 28 0" : state === "listening" ? "M48 84 q12 4 24 0" : state === "talking" ? "M48 82 q12 14 24 0 q-12 6 -24 0" : state === "success" ? "M44 80 q16 16 32 0" : state === "thinking" ? "M52 86 q8 2 16 0" : "M50 84 q10 8 20 0";
+  const tilt = state === "listening" ? -8 : state === "thinking" ? 10 : state === "error" ? -6 : 0;
   return (
+    <div style={{ perspective: 600, width: size, height: size }} aria-hidden={label === ""}>
     <motion.svg
+      style={{ transform: `rotateY(${tilt}deg) rotateX(${state === "working" ? 8 : 0}deg)`, transformStyle: "preserve-3d" }}
       ref={svg}
       width={size}
       height={size}
@@ -81,7 +84,7 @@ export function Mascot({ config, state = "idle", size = 72, label }: { config: M
         <ellipse cx="74" cy="70" rx="5" ry="6" fill="#111827" />
       </g>
       {state === "thinking" ? <circle cx="86" cy="58" r="2" fill="#111827" /> : null}
-      {state === "talking" ? <motion.ellipse cx="60" cy="86" rx="8" fill="#111827" animate={reduce ? undefined : { ry: [2, 7, 3, 6] }} transition={{ repeat: Infinity, duration: 0.45 }} /> : <path d={mouth} fill="none" stroke="#111827" strokeWidth="2.4" strokeLinecap="round" />}
+      {state === "talking" ? <motion.ellipse cx="60" cy="86" rx={8 + level * 6} fill="#111827" animate={reduce ? undefined : { ry: [2 + level * 4, 8 + level * 10, 3, 7 + level * 6] }} transition={{ repeat: Infinity, duration: 0.35 }} /> : <path d={mouth} fill="none" stroke="#111827" strokeWidth="2.4" strokeLinecap="round" />}
       {config.accessory === "glasses" ? <path d="M36 70 h18 v0 a8 8 0 1 0 0 .2 M66 70 h18 a8 8 0 1 0-18 0" fill="none" stroke="#111827" strokeWidth="2" /> : null}
       {config.accessory === "scarf" ? <path d="M40 92 h40 l6 16 h-10 l-4-10 -4 10 H42z" fill="#111827" /> : null}
       {config.accessory === "star" ? <path d="M92 78 l3 7 7 .5 -5.5 4.5 2 7 -6.5-4 -6.5 4 2-7 -5.5-4.5 7-.5z" fill="#F59E0B" /> : null}
@@ -91,5 +94,6 @@ export function Mascot({ config, state = "idle", size = 72, label }: { config: M
         </text>
       ) : null}
     </motion.svg>
+    </div>
   );
 }

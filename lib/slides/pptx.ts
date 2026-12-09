@@ -1,6 +1,6 @@
 import PptxGenJS from "pptxgenjs";
-import { SLIDE_THEMES, elementsFromOutline, type SlideOutline, type SlideThemeName } from "@/lib/slides/outline";
 import { themeById } from "@/lib/slides/engine/themes";
+import { SLIDE_THEMES, elementsFromOutline, type SlideOutline, type SlideThemeName } from "@/lib/slides/outline";
 import type { DesignedDeck, SlideTextStyle } from "@/lib/slides/engine/types";
 
 type IconNode = Array<[string, Record<string, string>]>;
@@ -134,29 +134,63 @@ function inches(pixels: number) {
   return pixels / PIXELS_PER_INCH;
 }
 
+function hex(value: string) {
+  return value.replace("#", "");
+}
+
 export async function deckToPptx(input: { title: string; slides: SlideOutline[]; theme: string; size: string }) {
-  const theme = SLIDE_THEMES[(input.theme as SlideThemeName) in SLIDE_THEMES ? (input.theme as SlideThemeName) : "None"];
+  const engine = themeById(input.theme);
+  const legacy = SLIDE_THEMES[(input.theme as SlideThemeName) in SLIDE_THEMES ? (input.theme as SlideThemeName) : "None"];
+  const ink = engine ? hex(engine.ink) : legacy.ink;
+  const bg = engine ? hex(engine.bg) : legacy.bg;
+  const accent = engine ? hex(engine.accent) : legacy.accent;
+  const muted = engine ? hex(engine.muted) : legacy.muted;
+  const card = engine ? hex(engine.card) : "FFFFFF";
   const pptx = new PptxGenJS();
   pptx.title = input.title;
   pptx.author = "KibotAI";
-  pptx.layout = input.size === "Compact" ? "LAYOUT_4x3" : "LAYOUT_WIDE";
+  pptx.defineLayout({ name: "KIBOTAI_WIDE", width: 13.333, height: 7.5 });
+  pptx.layout = input.size === "Compact" ? "LAYOUT_4x3" : "KIBOTAI_WIDE";
+  const width = input.size === "Compact" ? 10 : 13.333;
+  const height = input.size === "Compact" ? 7.5 : 7.5;
   for (const slide of input.slides) {
     const page = pptx.addSlide();
-    page.background = { color: theme.bg };
-    page.addShape("rect", { x: 0, y: 0, w: input.size === "Compact" ? 0.16 : 0.18, h: input.size === "Compact" ? 7.5 : 7.5, fill: { color: theme.accent } });
-    const width = input.size === "Compact" ? 10 : 13.333;
-    const height = input.size === "Compact" ? 7.5 : 7.5;
+    page.background = { color: slide.background || bg };
+    page.addShape("rect", { x: 0, y: 0, w: 0.12, h: height, fill: { color: accent } });
+    if (slide.layout) {
+      page.addText(slide.kicker || "", { x: 0.5, y: 0.38, w: 6, h: 0.32, fontFace: "Calibri", fontSize: 12, bold: true, color: accent, margin: 0 });
+      page.addText(slide.title, { x: 0.5, y: slide.layout === "title" ? 2.2 : 0.75, w: slide.layout === "split" ? 6.4 : 8.6, h: 1.3, fontFace: "Georgia", fontSize: slide.layout === "title" ? 36 : 28, bold: true, color: ink, margin: 0 });
+      if (slide.bullets?.length && slide.layout !== "title") {
+        page.addText(slide.bullets.map((bullet) => ({ text: bullet, options: { bullet: true, breakLine: true } })), { x: 0.5, y: 2.2, w: slide.layout === "split" || slide.layout === "chart" ? 6.2 : 8.4, h: 4.4, fontFace: "Calibri", fontSize: 16, color: ink, paraSpaceAfter: 8 });
+      }
+      if (slide.chart) {
+        const chartKind = "style" in slide.chart && slide.chart.style === "pie" ? "pie" : "style" in slide.chart && slide.chart.style === "line" ? "line" : "style" in slide.chart && slide.chart.style === "area" ? "area" : "bar";
+        page.addChart(chartKind, [{ name: slide.chart.series || "Series", labels: slide.chart.labels, values: slide.chart.values }], { x: 7.1, y: 2.1, w: 5.6, h: 4.4, showLegend: false, chartColors: [accent], showValue: false, showTitle: false });
+        if (slide.chart.placeholder) page.addText("[placeholder]", { x: 7.1, y: 6.55, w: 5, h: 0.3, fontSize: 11, color: muted });
+      } else if (slide.kpis?.length) {
+        slide.kpis.slice(0, 3).forEach((kpi, index) => {
+          page.addShape("roundRect", { x: 7.2, y: 1.8 + index * 1.6, w: 5.4, h: 1.45, fill: { color: card }, rectRadius: 0.1 });
+          page.addText(kpi.value, { x: 7.4, y: 1.95 + index * 1.6, w: 5, h: 0.6, fontSize: 22, bold: true, color: accent, margin: 0 });
+          page.addText(kpi.label, { x: 7.4, y: 2.55 + index * 1.6, w: 5, h: 0.4, fontSize: 12, color: muted, margin: 0 });
+        });
+      } else if (slide.image?.url && (/^https?:/i.test(slide.image.url) || slide.image.url.startsWith("data:image/"))) {
+        try {
+          page.addImage(slide.image.url.startsWith("data:")
+            ? { data: slide.image.url, x: 7.3, y: 2.0, w: 5.3, h: 3.6 }
+            : { path: slide.image.url, x: 7.3, y: 2.0, w: 5.3, h: 3.6 });
+        } catch {
+          page.addText(slide.image.credit || "Image", { x: 7.3, y: 2.2, w: 5, h: 0.4, color: muted, fontSize: 12 });
+        }
+      }
+      if (slide.notes) page.addNotes(slide.notes);
+      continue;
+    }
     for (const element of elementsFromOutline(slide)) {
       const box = { x: (element.x / 100) * width, y: (element.y / 100) * height, w: (element.w / 100) * width, h: (element.h / 100) * height };
-      if (element.kind === "shape") {
-        page.addShape(element.shape === "ellipse" ? "ellipse" : "roundRect", { ...box, fill: { color: element.fill || theme.accent }, rectRadius: 0.08 });
-      } else if (element.kind === "chart") {
-        page.addChart(element.chart === "pie" ? "pie" : element.chart === "line" ? "line" : element.chart === "area" ? "area" : element.chart === "scatter" ? "scatter" : "bar", [{ name: element.text || "Series", labels: element.values.map((_, index) => String(index + 1)), values: element.values.length ? element.values : [1, 2, 3] }], { ...box, showLegend: false, chartColors: [theme.accent], showValue: false });
-      } else if (element.kind === "table") {
-        page.addTable(element.rows.length ? element.rows.map((row) => row.map((cell) => ({ text: cell }))) : [[{ text: "A" }, { text: "B" }]], { ...box, fontFace: "Calibri", fontSize: 12, color: theme.ink, border: { type: "solid", color: "E5E7EB", pt: 0.5 } });
-      } else {
-        page.addText(element.text, { ...box, fontFace: "Calibri", fontSize: element.fontSize, bold: element.bold, italic: element.italic, underline: element.underline ? { style: "sng" } : undefined, strike: element.strike, align: element.align, color: element.color || theme.ink, margin: 0 });
-      }
+      if (element.kind === "shape") page.addShape(element.shape === "ellipse" ? "ellipse" : "roundRect", { ...box, fill: { color: element.fill || accent }, rectRadius: 0.08 });
+      else if (element.kind === "chart") page.addChart(element.chart === "pie" ? "pie" : element.chart === "line" ? "line" : "bar", [{ name: element.text || "Series", labels: element.values.map((_, index) => String(index + 1)), values: element.values.length ? element.values : [1, 2, 3] }], { ...box, showLegend: false, chartColors: [accent], showValue: false });
+      else if (element.kind === "table") page.addTable(element.rows.length ? element.rows.map((row) => row.map((cell) => ({ text: cell }))) : [[{ text: "A" }, { text: "B" }]], { ...box, fontFace: "Calibri", fontSize: 12, color: ink, border: { type: "solid", color: "E5E7EB", pt: 0.5 } });
+      else page.addText(element.text, { ...box, fontFace: "Calibri", fontSize: element.fontSize, bold: element.bold, color: element.color || ink, margin: 0 });
     }
     if (slide.notes) page.addNotes(slide.notes);
   }
@@ -169,7 +203,10 @@ export async function designedDeckToPptx(input: {
   deck: DesignedDeck;
   mediaFiles?: Record<string, { path: string; mime: string }>;
 }) {
-  const theme = themeById(input.deck.theme);
+  const named = themeById(input.deck.theme);
+  const theme = (input.deck.design
+    ? { ...named, font: input.deck.design.fontDisplay, body: input.deck.design.fontBody, accent: input.deck.design.accent, bg: input.deck.design.bg, ink: input.deck.design.ink, muted: input.deck.design.muted, card: input.deck.design.card, glow: input.deck.design.glow }
+    : named) as typeof named;
   const pptx = new PptxGenJS();
   pptx.title = input.title;
   pptx.author = "KibotAI";
@@ -248,7 +285,7 @@ export async function designedDeckToPptx(input: {
         ...textStyle(theme, seriesStyle, 24, theme.ink.replace("#", ""), true),
         margin: 0, fit: "shrink",
       });
-      slide.addChart("bar", [{ name: item.chart.series, labels: item.chart.labels, values: item.chart.values }], {
+      slide.addChart(item.chart.style === "pie" ? "pie" : item.chart.style === "donut" ? "doughnut" : item.chart.style === "area" ? "area" : item.chart.style === "scatter" ? "scatter" : item.chart.style === "line" || item.chart.style === "combo" ? "line" : "bar", [{ name: item.chart.series, labels: item.chart.labels, values: item.chart.values }], {
         x: panelX + inches(24), y: panelY + inches(80), w: panelW - inches(48), h: panelH - inches(132), showLegend: false,
         chartColors: [theme.accent.replace("#", "")], showValue: false, catAxisLabelColor: theme.muted.replace("#", ""),
         valAxisLabelColor: theme.muted.replace("#", ""), catAxisLabelPos: "none", showTitle: false,
@@ -484,6 +521,14 @@ export async function designedDeckToPptx(input: {
         addIcon(slide, item.icons?.[0] ?? item.icon, centerX - inches(192) / 2, centerY - inches(192) / 2, inches(192), inches(192), theme.accent);
       } else {
         addIconGrid(slide, item.icons?.length ? item.icons : [item.icon, "Target", "ArrowRight"], theme, panel);
+      }
+    }
+    if (item.image?.url && !isClosing && (item.image.url.startsWith("data:image/") || /^https?:/i.test(item.image.url))) {
+      const box = { x: inches(939), y: contentTop, w: inches(780), h: inches(520) };
+      try {
+        slide.addImage(item.image.url.startsWith("data:") ? { data: item.image.url, ...box } : { path: item.image.url, ...box });
+      } catch {
+        /* The credit line still names the visual. */
       }
     }
     if (item.image && !isClosing && !isDataLayout) {

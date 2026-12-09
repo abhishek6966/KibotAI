@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Check, ImagePlus, LoaderCircle, Redo2, Send, Sparkles, Trash2, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ENGINE_THEMES } from "@/lib/slides/engine/themes";
+import { TRANSITIONS } from "@/lib/slides/motion";
 import type { DeckMediaItem, DesignedDeck, SlideTextStyle } from "@/lib/slides/engine/types";
 import { SlideRenderer } from "@/components/studios/slide-renderer";
 
@@ -94,6 +95,22 @@ export function DesignedDeckEditor({
     deckRef.current = next;
     setDeck(next);
   }
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") {
+        event.preventDefault();
+        if (event.shiftKey) redoDeck();
+        else undoDeck();
+      }
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "y") {
+        event.preventDefault();
+        redoDeck();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   useEffect(() => {
     const revision = ++saveRevision.current;
@@ -328,6 +345,7 @@ export function DesignedDeckEditor({
         <span className="rounded-full bg-sidebar px-2.5 py-1 text-xs font-medium capitalize">{deck.tier === "model" ? "Model" : deck.tier}</span>
         <a className="inline-flex h-9 items-center rounded-full bg-sidebar px-3 text-sm" href={`/api/decks/${id}/pptx`}>PPTX</a>
         <a className="inline-flex h-9 items-center rounded-full bg-sidebar px-3 text-sm" href={`/api/decks/${id}/pdf`}>PDF</a>
+        <a className="inline-flex h-9 items-center rounded-full bg-sidebar px-3 text-sm" href={`/slides/${id}/present`}>Present</a>
       </header>
 
       <section className="flex min-h-0 flex-1 flex-col">
@@ -345,13 +363,33 @@ export function DesignedDeckEditor({
               {theme.label}
             </Button>
           ))}
+          <div className="ml-2 flex items-center gap-1" role="group" aria-label="Transition">
+            {TRANSITIONS.map((name) => (
+              <Button key={name} size="sm" variant={(deck.motion || "fade") === name ? "default" : "secondary"} aria-pressed={(deck.motion || "fade") === name} onClick={() => commitDeck((current) => ({ ...current, motion: name }))}>{name}</Button>
+            ))}
+          </div>
           <p className="ml-auto hidden max-w-md truncate text-xs text-muted lg:block" title={prompt}>{prompt}</p>
         </nav>
 
         <div className="grid min-h-0 flex-1 grid-cols-[120px_minmax(0,1fr)] overflow-auto 2xl:grid-cols-[180px_minmax(0,1fr)_300px]">
-          <ol className="block space-y-3 overflow-y-auto border-r border-line p-2">
+          <ol
+            className="block space-y-3 overflow-y-auto border-r border-line p-2"
+            onDragOver={(event) => { if (event.dataTransfer.types.includes("text/slide")) event.preventDefault(); }}
+            onDrop={(event) => {
+              const from = Number(event.dataTransfer.getData("text/slide"));
+              const target = Number((event.target as HTMLElement).closest("li")?.getAttribute("data-index"));
+              if (!Number.isInteger(from) || !Number.isInteger(target) || from === target) return;
+              commitDeck((current) => {
+                const slides = [...current.slides];
+                const [moved] = slides.splice(from, 1);
+                slides.splice(target, 0, moved);
+                return { ...current, slides };
+              });
+              setIndex(target);
+            }}
+          >
             {deck.slides.map((item, itemIndex) => (
-              <li key={item.id}>
+              <li key={item.id} data-index={itemIndex}>
                 <button
                   type="button"
                   aria-label={`Slide ${itemIndex + 1}: ${item.title}`}
@@ -359,9 +397,21 @@ export function DesignedDeckEditor({
                   className={`w-full rounded-xl border p-1.5 text-left ${index === itemIndex ? "border-ink" : "border-line"}`}
                   onClick={() => { setIndex(itemIndex); setSelectedTextId(null); setEditingTextId(null); setSelectedMediaId(null); }}
                 >
-                  <SlideRenderer slide={item} themeId={deck.theme} animated={false} />
+                  <SlideRenderer slide={item} themeId={deck.theme} design={deck.design} animated={false} />
                   <span className="mt-1 block truncate px-1 text-xs">{itemIndex + 1}. {item.title}</span>
                 </button>
+                {index === itemIndex ? (
+                  <div className="mt-1 flex gap-1">
+                    <button type="button" className="text-[10px] underline" onClick={() => commitDeck((current) => {
+                      const slides = [...current.slides];
+                      const copy = { ...slides[itemIndex], id: `${slides[itemIndex].id}-copy` };
+                      slides.splice(itemIndex + 1, 0, copy);
+                      return { ...current, slides };
+                    })}>Duplicate</button>
+                    <button type="button" className="text-[10px] underline" disabled={deck.slides.length <= 1} onClick={() => { commitDeck((current) => ({ ...current, slides: current.slides.filter((_, i) => i !== itemIndex) })); setIndex(Math.max(0, itemIndex - 1)); }}>Delete</button>
+                    <button type="button" className="text-[10px] underline" draggable onDragStart={(event) => event.dataTransfer.setData("text/slide", String(itemIndex))}>Move</button>
+                  </div>
+                ) : null}
               </li>
             ))}
           </ol>
@@ -381,6 +431,7 @@ export function DesignedDeckEditor({
               <SlideRenderer
                 slide={slide}
                 themeId={deck.theme}
+                design={deck.design}
                 editable
                 selectedTextId={selectedTextId}
                 editingTextId={editingTextId}
@@ -472,7 +523,7 @@ export function DesignedDeckEditor({
                     onChange={(event) => setAssistantInput(event.target.value)}
                     maxLength={2000}
                     rows={4}
-                    placeholder="e.g. Rewrite this slide for executives, add a stronger takeaway, or improve the whole story…"
+                    placeholder="e.g. make slide 4 more visual, or shorten the whole deck"
                     className="w-full resize-y rounded-xl border border-line bg-surface p-3 text-sm text-ink outline-none focus:border-ink"
                   />
                   <Button type="submit" size="sm" disabled={assistantBusy || !assistantInput.trim()} className="mt-2 w-full">

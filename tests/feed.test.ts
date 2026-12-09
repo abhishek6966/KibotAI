@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decideApproval, instantTurn, withVerified } from "@/lib/assistant/cards";
+import { decideApproval, failSteps, instantTurn, withVerified } from "@/lib/assistant/cards";
 import { ERRORS, errorCodeFromStatus } from "@/lib/ui/errors";
 
 describe("assistant cards", () => {
@@ -23,6 +23,8 @@ describe("assistant cards", () => {
     expect(cards.find((card) => card.kind === "question")?.options.length).toBeGreaterThan(1);
     const done = withVerified(cards, false, "Not verified: nothing was checked.");
     expect(done.at(-1)).toMatchObject({ kind: "verified", ok: false });
+    const failed = failSteps(cards);
+    expect(failed.find((card) => card.kind === "steps")?.items.find((item) => item.label === "Plan")?.state).toBe("error");
   });
 });
 

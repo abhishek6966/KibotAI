@@ -7,6 +7,7 @@ import { prisma } from "@/lib/db";
 import { completeTurn } from "@/lib/gateway/complete-turn";
 import { designDeckLocal } from "@/lib/slides/engine/local";
 import { parseDeckAssistantResponse } from "@/lib/slides/engine/assistant";
+import { editDeckLocally } from "@/lib/slides/nl-edit";
 import { restoreDesignedDeck, sanitizeDesignedDeck } from "@/lib/slides/engine/sanitize";
 
 const schema = z.object({
@@ -41,7 +42,8 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     const keys = await loadKeys(user.id);
     const choice = await chooseModel(user, body.instruction, null, new Set(keys.keys()));
     if (!choice.chain.length) {
-      return NextResponse.json({ error: "Add an active text-model API key to use the presentation assistant." }, { status: 503 });
+      const local = editDeckLocally(current, body.instruction, body.slideIndex);
+      return NextResponse.json({ reply: local.reply, deck: local.deck, model: "local" });
     }
 
     const scope = body.slideIndex === undefined
@@ -81,7 +83,8 @@ Keep the deck's subject and audience. Improve clarity, specificity, narrative, a
     });
     const parsed = parseDeckAssistantResponse(completion.text, current);
     if (!parsed) {
-      return NextResponse.json({ error: "The assistant returned an invalid deck. Please try a more specific request." }, { status: 502 });
+      const local = editDeckLocally(current, body.instruction, body.slideIndex);
+      return NextResponse.json({ reply: local.reply, deck: local.deck, model: "local" });
     }
     return NextResponse.json({ ...parsed, model: model.displayName });
   } catch (error) {

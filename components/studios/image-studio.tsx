@@ -19,6 +19,8 @@ export function ImageStudio({ prompt = "", items: initialItems }: { prompt?: str
   const [text, setText] = useState(prompt);
   const [ratio, setRatio] = useState("1:1");
   const [count, setCount] = useState(1);
+  const [style, setStyle] = useState("photo");
+  const [seed, setSeed] = useState("");
   const [error, setError] = useState<{ message: string; code?: string } | null>(null);
   const [pending, setPending] = useState(false);
   const [items, setItems] = useState(initialItems);
@@ -26,6 +28,9 @@ export function ImageStudio({ prompt = "", items: initialItems }: { prompt?: str
   const [deleteTarget, setDeleteTarget] = useState<ImageItem | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [actionNotice, setActionNotice] = useState<{ message: string; error: boolean } | null>(null);
+  const [status, setStatus] = useState("");
+  const [stop, setStop] = useState<AbortController | null>(null);
+  const ratioClass = ratio === "16:9" ? "aspect-video" : ratio === "9:16" ? "aspect-[9/16]" : ratio === "4:3" ? "aspect-[4/3]" : "aspect-square";
 
   useEffect(() => {
     setItems(initialItems);
@@ -33,21 +38,55 @@ export function ImageStudio({ prompt = "", items: initialItems }: { prompt?: str
   }, [initialItems]);
 
   async function generate() {
+    const controller = new AbortController();
+    setStop(controller);
     setPending(true);
     setError(null);
+    setStatus("Reading the prompt");
     try {
-      const response = await fetch("/api/images", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prompt: text, ratio, count }) });
-      const body = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        setError({ message: body.error || "No image model is connected.", code: body.code });
+      const response = await fetch("/api/images", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+        body: JSON.stringify({ prompt: text, ratio, count, stream: true, style, seed: seed ? Number(seed) : undefined }),
+        signal: controller.signal,
+      });
+      if (!response.ok || !response.body) {
+        const body = await response.json().catch(() => ({}));
+        setError({ message: body.detail || body.error || "No image model is connected.", code: body.code });
         return;
       }
-      router.push(body.items?.[0]?.href || "/library");
-      router.refresh();
-    } catch {
-      setError({ message: "The image request could not reach KibotAI. Check your connection, then retry." });
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let href = "";
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const chunks = buffer.split("\n\n");
+        buffer = chunks.pop() ?? "";
+        for (const chunk of chunks) {
+          const line = chunk.split("\n").find((item) => item.startsWith("data:"));
+          if (!line) continue;
+          const event = JSON.parse(line.slice(5).trim()) as { type?: string; message?: string; title?: string; detail?: string; code?: string; item?: { href?: string } };
+          if (event.type === "status" && event.message) setStatus(event.message);
+          if (event.type === "result" && event.item?.href) href = event.item.href;
+          if (event.type === "error") {
+            setError({ message: event.detail || event.title || "The image did not come back.", code: event.code });
+            return;
+          }
+        }
+      }
+      if (href) {
+        router.push(href);
+        router.refresh();
+      }
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") setStatus("Cancelled");
+      else setError({ message: err instanceof Error ? err.message : "The image request could not reach KibotAI. Check your connection, then retry." });
     } finally {
       setPending(false);
+      setStop(null);
     }
   }
 
@@ -104,13 +143,21 @@ export function ImageStudio({ prompt = "", items: initialItems }: { prompt?: str
         <div className="flex items-center gap-2 px-2 pb-1">
           <Select label="Ratio" shape="pill" value={ratio} onValueChange={setRatio} options={["1:1", "16:9", "9:16", "4:3"].map((item) => ({ value: item, label: item }))} />
           <Select label="Count" shape="pill" value={String(count)} onValueChange={(value) => setCount(Number(value))} options={[1, 2, 4].map((item) => ({ value: String(item), label: String(item) }))} />
+          <Select label="Style" shape="pill" value={style} onValueChange={setStyle} options={["photo", "illustration", "poster", "logo", "product"].map((item) => ({ value: item, label: item }))} />
+          <input aria-label="Seed" value={seed} onChange={(event) => setSeed(event.target.value.replace(/[^\d]/g, "").slice(0, 8))} placeholder="Seed" className="h-10 w-24 rounded-full border border-line bg-surface px-3 text-sm" />
           <span className="ml-auto" />
-          <button type="submit" className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-danger text-white" aria-label="Generate" disabled={pending}><ArrowUp className="h-4 w-4" /></button>
+          {pending ? <button type="button" className="inline-flex h-11 items-center rounded-full bg-ink px-4 text-sm text-white" onClick={() => stop?.abort()}>Cancel</button> : <button type="submit" className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-danger text-white" aria-label="Generate"><ArrowUp className="h-4 w-4" /></button>}
         </div>
         </Composer>
       </form>
       </StudioHero>
-      {error ? <p className="mx-auto mt-4 max-w-3xl rounded-2xl bg-info px-4 py-3 text-sm text-info-ink" role="status">{error.message}{error.code === "invalid_key" ? <> <Link href="/settings/keys" className="font-medium underline">Open API keys</Link></> : null}</p> : null}
+      {pending ? (
+        <div className={`relative mx-auto mt-6 max-w-3xl overflow-hidden rounded-[24px] border border-line ${ratioClass}`} role="status" aria-live="polite">
+          <div className="gen-shimmer absolute inset-0" />
+          <p className="relative px-4 py-6 text-sm font-medium">{status || "Working"}</p>
+        </div>
+      ) : null}
+      {error ? <p className="mx-auto mt-4 max-w-3xl rounded-2xl bg-info px-4 py-3 text-sm text-info-ink" role="status">{error.message}{error.code === "invalid_key" || error.code === "no_image_model" ? <> <Link href="/settings/keys" className="font-medium underline">Open API keys</Link></> : null}</p> : null}
       <div className="mt-8 grid gap-4 sm:grid-cols-2">
         <Link href={items[0] ? `/images/${items[0].id}/edit` : "/images"} className="rounded-[24px] border border-line bg-surface p-5"><h2 className="font-medium">Editor</h2><p className="text-sm text-muted">Transform a photo</p></Link>
         <div className="rounded-[24px] border border-line bg-surface p-5"><h2 className="font-medium">Templates</h2><div className="mt-2 flex flex-wrap gap-2">{["Folded linen still life", "Harbor window at dawn", "Button study on oak"].map((template) => <button type="button" key={template} className="h-10 rounded-full bg-sidebar px-3 text-sm" onClick={() => setText(template)}>{template}</button>)}</div></div>

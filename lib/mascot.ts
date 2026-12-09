@@ -2,7 +2,7 @@ export const MASCOT_BODIES = ["round", "blob", "pear", "square"] as const;
 export const MASCOT_EARS = ["none", "round", "cat", "bunny", "bear"] as const;
 export const MASCOT_HATS = ["none", "beanie", "cap", "bow"] as const;
 export const MASCOT_ACCESSORIES = ["none", "glasses", "scarf", "star"] as const;
-export const MASCOT_STATES = ["idle", "thinking", "working", "talking", "success", "error", "sleeping"] as const;
+export const MASCOT_STATES = ["idle", "thinking", "working", "talking", "success", "error", "sleeping", "listening"] as const;
 
 export type MascotConfig = {
   body: (typeof MASCOT_BODIES)[number];

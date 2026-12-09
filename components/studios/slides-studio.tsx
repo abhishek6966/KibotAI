@@ -21,13 +21,16 @@ const DECK_TEMPLATES = [
 export function SlidesHome({ prompt = "", decks = [] }: { prompt?: string; decks?: { id: string; title: string }[] }) {
   const router = useRouter();
   const [text, setText] = useState(prompt);
-  const [count, setCount] = useState(5);
+  const [count, setCount] = useState(10);
   const [tone, setTone] = useState("Professional");
   const [size, setSize] = useState("Standard");
   const [theme, setTheme] = useState("auto");
+  const [more, setMore] = useState(false);
   const [tab, setTab] = useState<"templates" | "decks">("templates");
   const [query, setQuery] = useState("");
   const [error, setError] = useState("");
+  const [sheets, setSheets] = useState<string[]>([]);
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [creating, setCreating] = useState("");
   const templatePreviews = useMemo(() => DECK_TEMPLATES.map((template) => ({
     ...template,
@@ -37,7 +40,7 @@ export function SlidesHome({ prompt = "", decks = [] }: { prompt?: string; decks
   async function draft() {
     setError("");
     try {
-      const response = await fetch("/api/decks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prompt: text, count, tone, theme: theme === "auto" ? undefined : theme, size }) });
+      const response = await fetch("/api/decks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prompt: text, count, tone, theme: theme === "auto" ? undefined : theme, size, stage: "ready" }) });
       const body = await response.json();
       if (!response.ok) {
         setError(body.error || "Could not create the presentation.");
@@ -56,7 +59,7 @@ export function SlidesHome({ prompt = "", decks = [] }: { prompt?: string; decks
       const response = await fetch("/api/decks", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: template.prompt, count: 9, tone: "Professional", theme: template.theme }),
+        body: JSON.stringify({ prompt: template.prompt, count: 6, tone: "Professional", theme: template.theme, stage: "ready" }),
       });
       const body = await response.json();
       if (!response.ok) {
@@ -73,23 +76,63 @@ export function SlidesHome({ prompt = "", decks = [] }: { prompt?: string; decks
 
   return (
     <div className="pb-10">
-      <StudioHero scene="slides" title="What presentation do you need?" subtitle="Describe it in a sentence. We draft the outline first, then build the slides.">
+      <StudioHero scene="slides" title="What should the deck be about?" subtitle="Type a topic. A connected model researches it and writes the slides, notes, and art. Without a key you still get the full deck, and unknown numbers stay marked.">
       <form onSubmit={(event) => { event.preventDefault(); void draft(); }}>
         <Composer className="p-3">
         <label className="sr-only" htmlFor="slide-prompt">Presentation</label>
-        <ComposerField id="slide-prompt" value={text} onChange={(event) => setText(event.target.value)} placeholder="Pitch the linen shop to investors" />
-        <div className="flex flex-wrap gap-2">
-          <Select label="Slide count" shape="pill" value={String(count)} onValueChange={(value) => setCount(Number(value))} options={[3, 5, 8, 10].map((n) => ({ value: String(n), label: String(n) }))} />
-          <Select label="Tone" shape="pill" value={tone} onValueChange={setTone} options={["Professional", "Warm", "Direct", "Playful"].map((item) => ({ value: item, label: item }))} />
-          <Select label="Size" shape="pill" value={size} onValueChange={setSize} options={["Standard", "Compact"].map((item) => ({ value: item, label: item }))} />
-          <Select label="Theme" shape="pill" value={theme} onValueChange={setTheme} options={[{ value: "auto", label: "Auto" }, ...Object.entries(ENGINE_THEMES).map(([id, item]) => ({ value: id, label: item.label }))]} />
-          <Button type="submit" size="sm" className="ml-auto">Create presentation</Button>
+        <ComposerField id="slide-prompt" value={text} onChange={(event) => setText(event.target.value)} placeholder="How monkeys live in the forest" />
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" size="sm" variant="secondary" onClick={() => setMore((value) => !value)}>{more ? "Hide options" : "Options"}</Button>
+          {more ? (
+            <>
+              <Select label="Slide count" shape="pill" value={String(count)} onValueChange={(value) => setCount(Number(value))} options={[8, 10, 12].map((n) => ({ value: String(n), label: String(n) }))} />
+              <Select label="Tone" shape="pill" value={tone} onValueChange={setTone} options={["Professional", "Warm", "Direct", "Playful"].map((item) => ({ value: item, label: item }))} />
+              <Select label="Size" shape="pill" value={size} onValueChange={setSize} options={["Standard", "Compact"].map((item) => ({ value: item, label: item }))} />
+              <Select label="Theme" shape="pill" value={theme} onValueChange={setTheme} options={[{ value: "auto", label: "Auto" }, ...Object.entries(ENGINE_THEMES).map(([id, item]) => ({ value: id, label: item.label }))]} />
+              <Button type="button" size="sm" variant="secondary" onClick={() => void fetch("/api/decks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prompt: text || "Untitled topic", count, tone, theme: theme === "auto" ? undefined : theme, size, stage: "plan" }) }).then(async (response) => { const body = await response.json(); if (response.ok) router.push(`/slides/${body.id}`); else setError(body.error || "Could not open the outline."); })}>Review the outline first</Button>
+              <label className="text-sm">Import
+                <input aria-label="Import a deck or spreadsheet" type="file" accept=".pptx,.pdf,.xlsx" className="ml-2 max-w-48 text-xs" onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  if (!file) return;
+                  setPendingFile(file);
+                  const form = new FormData();
+                  form.set("file", file);
+                  void fetch("/api/decks/import", { method: "POST", body: form }).then(async (response) => {
+                    const body = await response.json();
+                    if (!response.ok) { setError(body.error || "Could not import that file."); return; }
+                    if (body.sheets && !body.id) { setSheets(body.sheets); return; }
+                    if (body.id) router.push(`/slides/${body.id}`);
+                  });
+                }} />
+              </label>
+              {sheets.length && pendingFile ? (
+                <label className="text-sm">Sheet
+                  <select aria-label="Spreadsheet sheet" className="ml-2 h-10 rounded-full border border-line px-3" defaultValue="" onChange={(event) => {
+                    if (!event.target.value || !pendingFile) return;
+                    const form = new FormData();
+                    form.set("file", pendingFile);
+                    form.set("sheet", event.target.value);
+                    void fetch("/api/decks/import", { method: "POST", body: form }).then(async (response) => {
+                      const body = await response.json();
+                      if (body.id) router.push(`/slides/${body.id}`);
+                      else setError(body.error || "Could not import that sheet.");
+                    });
+                  }}>
+                    <option value="">Choose a sheet</option>
+                    {sheets.map((name) => <option key={name} value={name}>{name}</option>)}
+                  </select>
+                </label>
+              ) : null}
+              <Button type="button" size="sm" variant="secondary" onClick={() => void fetch("/api/brand", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: "Studio", colors: { bg: "#f4efe6", ink: "#1c1915", accent: "#0f6b4c" }, fonts: { display: "Fraunces", body: "Source Sans 3" } }) }).then(async (response) => { if (!response.ok) setError("Could not save the brand."); })}>Save brand kit</Button>
+            </>
+          ) : null}
+          <Button type="submit" size="sm" className="ml-auto">Make the deck</Button>
         </div>
         </Composer>
       </form>
       </StudioHero>
       {error ? <p className="mt-3 text-center text-sm text-danger" role="alert">{error}</p> : null}
-      <p className="mt-3 text-center text-sm text-muted">About {count * 800} tokens to draft.</p>
+      <p className="mt-3 text-center text-sm text-muted">Ten slides, with notes and a picture or diagram on each. Open Options only if you want fewer.</p>
       <div className="mx-auto mt-8 max-w-5xl px-4">
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant={tab === "templates" ? "default" : "secondary"} onClick={() => setTab("templates")}>Templates</Button>

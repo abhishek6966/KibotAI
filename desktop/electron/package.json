@@ -27,11 +27,7 @@
     "appId": "app.kibotai.desktop",
     "productName": "KibotAI",
     "asar": true,
-    "publish": {
-      "provider": "github",
-      "owner": "kibotai",
-      "repo": "kibotai"
-    },
+    "afterPack": "scripts/after-pack.cjs",
     "directories": {
       "output": "dist"
     },
@@ -42,8 +38,10 @@
       "logic.mjs",
       "host-server.mjs",
       "prepare-data.mjs",
+      "migrate-sqlite.mjs",
       "schema.sql",
       "build/icon.png",
+      "build/icon.ico",
       "package.json"
     ],
     "extraResources": [
@@ -51,15 +49,16 @@
       { "from": "../policy.mjs", "to": "policy.mjs" },
       { "from": "schema.sql", "to": "schema.sql" },
       { "from": "../../.next/standalone", "to": "standalone" },
+      { "from": "../../.next/standalone/node_modules", "to": "standalone/node_modules" },
       { "from": "../../.next/static", "to": "standalone/.next/static" },
       { "from": "../../public", "to": "standalone/public" }
     ],
     "win": {
-      "icon": "build/icon.png",
-      "signAndEditExecutable": false,
+      "icon": "build/icon.ico",
+      "signExecutable": false,
       "target": [
         { "target": "nsis", "arch": ["x64"] },
-        { "target": "msi", "arch": ["x64"] }
+        { "target": "portable", "arch": ["x64"] }
       ]
     },
     "nsis": {
@@ -70,7 +69,10 @@
       "createDesktopShortcut": "always",
       "createStartMenuShortcut": true,
       "shortcutName": "KibotAI",
-      "uninstallDisplayName": "KibotAI"
+      "uninstallDisplayName": "KibotAI",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/installerHeader.bmp"
     },
     "msi": {
       "oneClick": false,

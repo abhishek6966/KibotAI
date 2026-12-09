@@ -42,6 +42,20 @@ export type SlideOutline = {
   comments?: string[];
   background?: string;
   elements?: CanvasElement[];
+  layout?: string;
+  kicker?: string;
+  icon?: string;
+  icons?: string[];
+  chart?: { labels: string[]; values: number[]; series: string; placeholder?: boolean; source?: string };
+  kpis?: { label: string; value: string; note: string }[];
+  image?: { url: string; alt: string; credit: string; prompt?: string };
+  table?: { headers: string[]; rows: string[][] };
+  steps?: { label: string; text: string }[];
+  quote?: string;
+  attribution?: string;
+  cards?: { title: string; text: string; icon?: string }[];
+  comparison?: { left: string; right: string; leftPoints: string[]; rightPoints: string[] };
+  frames?: Record<string, { x: number; y: number; w: number; h: number }>;
 };
 
 const elementDefaults = {

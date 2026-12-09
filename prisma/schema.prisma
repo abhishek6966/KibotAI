@@ -1,5 +1,6 @@
 generator client {
-  provider = "prisma-client-js"
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "windows"]
 }
 
 datasource db {
@@ -15,6 +16,7 @@ model User {
   plan           String            @default("Free")
   allowance      Int               @default(500000)
   onboarded      Boolean           @default(false)
+  brandJson      String            @default("")
   createdAt      DateTime          @default(now())
   keys           ApiKey[]
   models         CachedModel[]
@@ -39,8 +41,12 @@ model User {
   agentApprovals AgentApproval[]
   agentRunLocks  AgentRunLock[]
   grants         ConnectorGrant[]
-  oauthApps      OAuthApp[]
-  oauthTokens    OAuthToken[]
+  oauthApps        OAuthApp[]
+  oauthTokens      OAuthToken[]
+  media            MediaObject[]
+  designSignatures DesignSignature[]
+  agentRuns        AgentRun[]
+  inbox            InboxNote[]
 }
 
 model ApiKey {
@@ -162,6 +168,7 @@ model Agent {
   tools           String          @default("[]")
   permissionsJson String          @default("{}")
   mascot          String
+  voiceJson       String          @default("{\"voice\":\"alloy\",\"rate\":1,\"pushToTalk\":false}")
   templateKey     String?
   createdAt       DateTime        @default(now())
   memories        Memory[]
@@ -202,6 +209,9 @@ model Memory {
   agentId   String
   agent     Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
   content   String
+  scope     String   @default("agent")
+  kind      String   @default("note")
+  embeddingJson String @default("")
   createdAt DateTime @default(now())
 
   @@index([agentId])
@@ -320,6 +330,36 @@ model AgentRunLock {
 
   @@index([userId, createdAt])
   @@index([runId])
+}
+
+model AgentRun {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  agentId    String
+  goal       String
+  status     String   @default("running")
+  step       Int      @default(0)
+  budgetJson String   @default("{}")
+  stateJson  String   @default("{}")
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([userId, status])
+  @@index([agentId, updatedAt])
+}
+
+model InboxNote {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  body      String
+  href      String   @default("")
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId, read, createdAt])
 }
 
 model AgentAudit {
@@ -472,10 +512,33 @@ model Deck {
   size        String   @default("Standard")
   count       Int      @default(5)
   outlineJson String   @default("[]")
+  planJson    String   @default("")
   status      String   @default("outline")
   activityAt  DateTime @default(now())
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+
+  @@index([userId])
+}
+
+model DesignSignature {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deckId    String   @default("")
+  signature String
+  createdAt DateTime @default(now())
+
+  @@index([userId, signature])
+}
+
+model MediaObject {
+  id        String   @id
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  mime      String
+  bytes     Bytes
+  createdAt DateTime @default(now())
 
   @@index([userId])
 }

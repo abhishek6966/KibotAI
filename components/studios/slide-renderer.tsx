@@ -8,10 +8,11 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import {
-  Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis,
+  Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 import { themeById, type EngineThemeId } from "@/lib/slides/engine/themes";
-import type { DeckMediaItem, EngineSlide, SlideTextStyle } from "@/lib/slides/engine/types";
+import { snapToGuide } from "@/lib/slides/motion";
+import type { DeckDesign, DeckMediaItem, EngineSlide, SlideTextStyle } from "@/lib/slides/engine/types";
 
 const ICONS: Record<string, LucideIcon> = {
   ArrowRight, Briefcase, CheckCircle2, Compass, Globe, Handshake, Leaf, Lightbulb,
@@ -34,6 +35,7 @@ function SlideText({
   onEditingChange,
   onTextChange,
   onStyleChange,
+  onGuide,
 }: {
   id: string;
   text: string;
@@ -50,6 +52,7 @@ function SlideText({
   onEditingChange?: (id: string | null) => void;
   onTextChange?: (id: string, text: string) => void;
   onStyleChange?: (id: string, patch: Partial<SlideTextStyle>) => void;
+  onGuide?: (visible: boolean) => void;
 }) {
   const drag = useRef<{ clientX: number; clientY: number; x: number; y: number } | null>(null);
   const saved = slide.textStyles?.[id] ?? {};
@@ -83,13 +86,19 @@ function SlideText({
       }}
       onPointerMove={(event) => {
         if (!drag.current || !editable || !scale) return;
+        const rawX = drag.current.x + (event.clientX - drag.current.clientX) / scale;
+        const rawY = drag.current.y + (event.clientY - drag.current.clientY) / scale;
+        const snappedX = snapToGuide(rawX, [0]);
+        const snappedY = snapToGuide(rawY, [0]);
+        const guided = snappedX.guide !== null || snappedY.guide !== null;
+        onGuide?.(guided);
         onStyleChange?.(id, {
-          x: Math.max(-900, Math.min(900, drag.current.x + (event.clientX - drag.current.clientX) / scale)),
-          y: Math.max(-450, Math.min(450, drag.current.y + (event.clientY - drag.current.clientY) / scale)),
+          x: Math.max(-900, Math.min(900, snappedX.value)),
+          y: Math.max(-450, Math.min(450, snappedY.value)),
         });
       }}
-      onPointerUp={() => { drag.current = null; }}
-      onPointerCancel={() => { drag.current = null; }}
+      onPointerUp={() => { drag.current = null; onGuide?.(false); }}
+      onPointerCancel={() => { drag.current = null; onGuide?.(false); }}
       onDoubleClick={(event) => {
         if (!editable) return;
         event.stopPropagation();
@@ -116,6 +125,15 @@ function SlideText({
       onFocus={() => { if (editable) onSelect?.(id); }}
     >
       {text}
+      {selected && editable ? <button type="button" aria-label="Resize text" className="absolute -bottom-2 -right-2 h-4 w-4 cursor-nwse-resize rounded-sm bg-ink" onPointerDown={(event) => {
+        event.stopPropagation();
+        const start = event.clientX;
+        const startSize = saved.fontSize ?? fontSize;
+        const move = (pointer: globalThis.PointerEvent) => onStyleChange?.(id, { fontSize: Math.max(12, Math.min(120, startSize + (pointer.clientX - start) / 4)) });
+        const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); };
+        window.addEventListener("pointermove", move);
+        window.addEventListener("pointerup", up);
+      }} /> : null}
     </span>
   );
 }
@@ -238,6 +256,18 @@ function VisualPanel({ slide, theme, textElement }: {
   textElement: (id: string, text: string, fontSize: number, color: string, className?: string) => ReactNode;
 }) {
   const cardStyle = { background: theme.card, borderColor: `${theme.ink}18`, color: theme.ink };
+  if (["comparison", "process", "funnel", "matrix", "quote", "team", "roadmap", "big-number"].includes(slide.layout)) {
+    return (
+      <div className="flex h-full flex-col justify-center gap-4 rounded-[36px] border p-8" style={cardStyle}>
+        <p className="text-sm uppercase tracking-wide" style={{ color: theme.accent }}>{slide.layout}</p>
+        {slide.kpis?.map((kpi) => <p key={kpi.label} className="text-4xl font-semibold" style={{ color: theme.ink }}>{kpi.value} <span className="text-xl" style={{ color: theme.muted }}>{kpi.label}</span></p>)}
+        {slide.steps?.map((step) => <p key={step.label} className="text-2xl" style={{ color: theme.ink }}>{step.label}. {step.text}</p>)}
+        {slide.table ? <p className="text-2xl" style={{ color: theme.ink }}>{slide.table.headers.join(" · ")}</p> : null}
+        {slide.layout === "quote" ? <p className="text-4xl" style={{ fontFamily: theme.font, color: theme.ink }}>{slide.bullets[0]}</p> : null}
+        {slide.chart?.source ? <p className="text-lg" style={{ color: theme.muted }}>Source: {slide.chart.source}</p> : null}
+      </div>
+    );
+  }
   if (slide.image) {
     return (
       <div className="flex h-full flex-col overflow-hidden rounded-[36px] border p-6" style={cardStyle}>
@@ -257,13 +287,23 @@ function VisualPanel({ slide, theme, textElement }: {
         </div>
         <div className="min-h-0 flex-1">
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={rows} margin={{ top: 16, right: 24, left: 8, bottom: 8 }}>
-              <CartesianGrid stroke={`${theme.ink}18`} vertical={false} />
-              <XAxis dataKey="label" tick={false} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fill: theme.muted, fontSize: 18 }} axisLine={false} tickLine={false} />
-              <Tooltip contentStyle={{ background: theme.card, border: `1px solid ${theme.ink}22`, borderRadius: 16, color: theme.ink }} />
-              <Bar dataKey="value" fill={theme.accent} radius={[16, 16, 0, 0]} maxBarSize={104} />
-            </BarChart>
+            {slide.chart.style === "line" ? (
+              <LineChart data={rows} margin={{ top: 16, right: 24, left: 8, bottom: 8 }}>
+                <CartesianGrid stroke={`${theme.ink}18`} vertical={false} />
+                <XAxis dataKey="label" tick={false} axisLine={false} tickLine={false} />
+                <YAxis tick={{ fill: theme.muted, fontSize: 18 }} axisLine={false} tickLine={false} />
+                <Tooltip contentStyle={{ background: theme.card, border: `1px solid ${theme.ink}22`, borderRadius: 16, color: theme.ink }} />
+                <Line dataKey="value" stroke={theme.accent} strokeWidth={4} dot={{ r: 6, fill: theme.accent }} />
+              </LineChart>
+            ) : (
+              <BarChart data={rows} margin={{ top: 16, right: 24, left: 8, bottom: 8 }}>
+                <CartesianGrid stroke={`${theme.ink}18`} vertical={false} />
+                <XAxis dataKey="label" tick={false} axisLine={false} tickLine={false} />
+                <YAxis tick={{ fill: theme.muted, fontSize: 18 }} axisLine={false} tickLine={false} />
+                <Tooltip contentStyle={{ background: theme.card, border: `1px solid ${theme.ink}22`, borderRadius: 16, color: theme.ink }} />
+                <Bar dataKey="value" fill={theme.accent} radius={slide.chart.style === "dots" ? [999, 999, 999, 999] : [16, 16, 0, 0]} maxBarSize={slide.chart.style === "dots" ? 36 : 104} />
+              </BarChart>
+            )}
           </ResponsiveContainer>
         </div>
         <div className="grid gap-2 text-center" style={{ gridTemplateColumns: `repeat(${slide.chart.labels.length}, minmax(0, 1fr))` }}>
@@ -384,6 +424,7 @@ export function SlideRenderer({
   themeId,
   animated = true,
   className = "",
+  design,
   editable = false,
   selectedTextId = null,
   editingTextId = null,
@@ -399,6 +440,7 @@ export function SlideRenderer({
   themeId: string | EngineThemeId;
   animated?: boolean;
   className?: string;
+  design?: DeckDesign;
   editable?: boolean;
   selectedTextId?: string | null;
   editingTextId?: string | null;
@@ -412,7 +454,11 @@ export function SlideRenderer({
 }) {
   const wrapper = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0.25);
-  const theme = themeById(themeId);
+  const [guides, setGuides] = useState(false);
+  const baseTheme = themeById(themeId);
+  const theme = (design
+    ? { ...baseTheme, font: design.fontDisplay, body: design.fontBody, accent: design.accent, bg: design.bg, ink: design.ink, muted: design.muted, card: design.card, glow: design.glow }
+    : baseTheme) as typeof baseTheme;
   const Icon = ICONS[slide.icon] ?? Sparkles;
   const isDataLayout = slide.layout === "chart" || slide.layout === "kpi" || slide.layout === "timeline" || slide.layout === "table";
 
@@ -444,6 +490,7 @@ export function SlideRenderer({
       onEditingChange={onEditingTextChange}
       onTextChange={onTextChange}
       onStyleChange={onTextStyleChange}
+      onGuide={setGuides}
     />
   );
   const bullets = (
@@ -469,6 +516,7 @@ export function SlideRenderer({
 
   return (
     <div ref={wrapper} className={`relative w-full overflow-hidden ${className}`} style={{ aspectRatio: "16 / 9" }}>
+      {guides ? <><div className="pointer-events-none absolute left-1/2 top-0 z-10 h-full w-px bg-emerald" /><div className="pointer-events-none absolute left-0 top-1/2 z-10 h-px w-full bg-emerald" /></> : null}
       <div className="absolute left-0 top-0 h-[1080px] w-[1920px] origin-top-left overflow-hidden" style={{ ...stageBackground, transform: `scale(${scale})` }}>
         <div className="absolute inset-0 p-[112px]">
           <motion.div

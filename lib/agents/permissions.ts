@@ -26,6 +26,16 @@ export function permissionMap(raw: string | null | undefined, tools: string[]): 
   return map;
 }
 
+export function blockTerminal(decision: string | null | undefined) {
+  return decision === "deny";
+}
+
+export function runIfTerminalAllowed(decision: string, exec: () => void) {
+  if (blockTerminal(decision)) return "denied" as const;
+  exec();
+  return "ran" as const;
+}
+
 export function revokePermission(raw: string | null | undefined, key: string) {
   const stored = jsonParse<Record<string, string>>(raw || "{}", {});
   stored[key] = "deny";

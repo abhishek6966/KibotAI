@@ -64,6 +64,17 @@ export const EXTRA_PROVIDERS: Record<
     imageUrl: "https://api.bfl.ai/v1/flux-pro-1.1",
     fallbackModels: [{ id: "flux-pro-1.1", name: "FLUX Pro 1.1", typeHint: "image" }],
   },
+  recraft: {
+    id: "recraft",
+    label: "Recraft",
+    kind: "image",
+    modelsUrl: () => "https://external.api.recraft.ai/v1/styles",
+    auth: "bearer",
+    keyPage: "https://app.recraft.ai/profile/api",
+    form: "key",
+    imageUrl: "https://external.api.recraft.ai/v1/images/generations",
+    fallbackModels: [{ id: "recraftv3", name: "Recraft V3", typeHint: "image" }],
+  },
   ideogram: {
     id: "ideogram",
     label: "Ideogram",

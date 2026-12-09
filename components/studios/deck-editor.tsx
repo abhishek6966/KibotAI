@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { useRouter } from "next/navigation";
 import { Bold, Italic, Underline, Strikethrough, AlignLeft, AlignCenter, AlignRight, List, Paintbrush } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -8,6 +8,11 @@ import { TextInput } from "@/components/ui/bits";
 import { Select } from "@/components/ui/select";
 import { SLIDE_THEMES, elementsFromOutline, normalizeElement, speakerNote, type CanvasElement, type ChartKind, type ShapeKind, type SlideOutline, type SlideThemeName } from "@/lib/slides/outline";
 import { applySlidePatch, parseSlideTag, planSlideEdit, type SlidePatch } from "@/lib/slides/patch";
+import { ENGINE_THEMES } from "@/lib/slides/engine/themes";
+import { isNewDeckRequest } from "@/lib/slides/engine/pipeline";
+import { isLayout, type LayoutId } from "@/lib/slides/engine/types";
+import { SlideRenderer } from "@/components/slides/slide-renderer";
+import { FileCard } from "@/components/chat/file-card";
 
 const RIBBON = ["Home", "Insert", "Design", "Transitions", "Animations", "Slide Show", "Review", "View"] as const;
 type Ribbon = (typeof RIBBON)[number];
@@ -30,8 +35,8 @@ export function DeckEditor({ id, title, prompt, initial, initialTheme, initialSi
   const [theme, setTheme] = useState(initialTheme);
   const [size, setSize] = useState(initialSize === "Compact" ? "4:3" : "16:9");
   const [zoom, setZoom] = useState(100);
-  const [grid, setGrid] = useState(true);
-  const [guides, setGuides] = useState(true);
+  const [grid, setGrid] = useState(false);
+  const [guides, setGuides] = useState(false);
   const [rulers, setRulers] = useState(false);
   const [present, setPresent] = useState<number | null>(null);
   const [pen, setPen] = useState(false);
@@ -43,6 +48,7 @@ export function DeckEditor({ id, title, prompt, initial, initialTheme, initialSi
   const [chat, setChat] = useState("");
   const [proposal, setProposal] = useState<{ plan: string; patch: SlidePatch } | null>(null);
   const [saved, setSaved] = useState("Saved");
+  const [made, setMade] = useState<{ name: string; href: string } | null>(null);
   const [versions, setVersions] = useState<string[]>([]);
   const painter = useRef<CanvasElement | null>(null);
   const clip = useRef<CanvasElement | null>(null);
@@ -152,11 +158,45 @@ export function DeckEditor({ id, title, prompt, initial, initialTheme, initialSi
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  function ask() {
+  async function ask() {
     const tag = parseSlideTag(chat);
+    if (isNewDeckRequest(chat) && !tag) {
+      setSaved("Creating a new deck…");
+      const response = await fetch("/api/decks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prompt: chat }) });
+      const body = await response.json();
+      if (response.ok && body.id) {
+        setMade({ name: body.title || "New deck", href: `/slides/${body.id}` });
+        setSaved("Saved");
+      }
+      return;
+    }
     const target = slides[tag?.index ?? index];
     if (!target) return;
     setProposal(planSlideEdit(target, chat));
+  }
+
+  function toEngine(item: SlideOutline, itemIndex: number): ComponentProps<typeof SlideRenderer>["slide"] {
+    const layout: LayoutId = item.layout && isLayout(item.layout) ? item.layout : itemIndex === 0 ? "title" : "bullets";
+    return {
+      id: item.id,
+      layout,
+      kicker: item.kicker || "",
+      title: item.title,
+      bullets: item.bullets,
+      notes: item.notes,
+      icon: item.icon || "Sparkles",
+      icons: item.icons,
+      chart: item.chart,
+      kpis: item.kpis,
+      image: item.image,
+      table: item.table,
+      steps: item.steps,
+      quote: item.quote,
+      attribution: item.attribution,
+      cards: item.cards,
+      comparison: item.comparison,
+      frames: item.frames,
+    };
   }
 
   function accept() {
@@ -200,7 +240,6 @@ export function DeckEditor({ id, title, prompt, initial, initialTheme, initialSi
   }
 
   if (!slide) return null;
-  const ratio = size === "4:3" ? "aspect-[4/3]" : "aspect-video";
 
   return (
     <div className="flex h-[calc(100dvh-0px)] min-h-0 flex-col bg-background">
@@ -275,6 +314,7 @@ export function DeckEditor({ id, title, prompt, initial, initialTheme, initialSi
           <label className="text-sm">Import pptx<input aria-label="Import pptx" type="file" accept=".pptx" className="sr-only" onChange={(event) => { const file = event.target.files?.[0]; if (file) void importPptx(file); }} /></label>
         </>}
         {ribbon === "Design" && <>
+          {Object.keys(ENGINE_THEMES).map((name) => <Button key={name} size="sm" variant={theme === name ? "default" : "secondary"} onClick={() => setTheme(name)}>{name}</Button>)}
           {Object.keys(SLIDE_THEMES).map((name) => <Button key={name} size="sm" variant={theme === name ? "default" : "secondary"} onClick={() => setTheme(name)}>{name}</Button>)}
           <Button size="sm" variant={size === "16:9" ? "default" : "secondary"} onClick={() => setSize("16:9")}>16:9</Button>
           <Button size="sm" variant={size === "4:3" ? "default" : "secondary"} onClick={() => setSize("4:3")}>4:3</Button>
@@ -308,8 +348,9 @@ export function DeckEditor({ id, title, prompt, initial, initialTheme, initialSi
         <ol className="space-y-2 overflow-auto border-r border-line p-2">
           {slides.map((item, itemIndex) => (
             <li key={item.id}>
-              <button type="button" className={`w-full rounded-xl border p-2 text-left text-xs ${itemIndex === index ? "border-ink" : "border-line"} ${item.hidden ? "opacity-40" : ""}`} onClick={() => setIndex(itemIndex)}>
-                <span className="line-clamp-2">{itemIndex + 1}. {item.title}</span>
+              <button type="button" className={`w-full overflow-hidden rounded-xl border p-1 text-left text-xs ${itemIndex === index ? "border-ink" : "border-line"} ${item.hidden ? "opacity-40" : ""}`} onClick={() => setIndex(itemIndex)}>
+                <SlideRenderer slide={toEngine(item, itemIndex)} themeId={theme} width={140} />
+                <span className="line-clamp-2 px-1 py-1">{itemIndex + 1}. {item.title}</span>
               </button>
             </li>
           ))}
@@ -320,9 +361,19 @@ export function DeckEditor({ id, title, prompt, initial, initialTheme, initialSi
           {view === "outline" ? <ol className="space-y-2">{slides.map((item) => <li key={item.id}><TextInput aria-label={`Title ${item.title}`} value={item.title} onChange={(event) => commit(slides.map((slideItem) => slideItem.id === item.id ? { ...slideItem, title: event.target.value } : slideItem))} /></li>)}</ol> : null}
           {view === "sorter" ? <div className="grid grid-cols-3 gap-2">{slides.map((item, itemIndex) => <button type="button" key={item.id} className="aspect-video rounded-xl border border-line p-2 text-left text-xs" onClick={() => { setIndex(itemIndex); setView("normal"); }}>{item.title}</button>)}</div> : null}
           {view !== "outline" && view !== "sorter" ? (
-            <div ref={board} className={`relative mx-auto ${ratio} max-w-4xl overflow-hidden rounded-2xl border border-line`} style={{ background: `#${slide.background || themeTokens.bg}`, width: `${zoom}%`, backgroundImage: grid ? "linear-gradient(to right, rgba(0,0,0,.05) 1px, transparent 1px), linear-gradient(to bottom, rgba(0,0,0,.05) 1px, transparent 1px)" : undefined, backgroundSize: grid ? "8% 8%" : undefined }} onPointerDown={(event) => { if (event.target === event.currentTarget) setSelected([]); }}>
+            <div ref={board} className={`relative mx-auto max-w-4xl overflow-hidden rounded-2xl border border-line ${grid ? "" : ""}`} style={{ width: `${zoom}%` }} onPointerDown={(event) => { if (event.target === event.currentTarget) setSelected([]); }}>
+              <SlideRenderer
+                slide={toEngine(slide, index)}
+                themeId={theme}
+                width={Math.min(960, 880 * (zoom / 100))}
+                animate
+                editable
+                onChange={(patch) => commit(slides.map((item, itemIndex) => itemIndex === index ? { ...item, ...patch, title: patch.title || item.title, bullets: patch.bullets || item.bullets } : item))}
+                onFrame={(key, frame) => commit(slides.map((item, itemIndex) => itemIndex === index ? { ...item, frames: { ...(item.frames || {}), [key]: frame } } : item))}
+              />
+              {grid ? <div className="pointer-events-none absolute inset-0 opacity-30" style={{ backgroundImage: "linear-gradient(to right, rgba(0,0,0,.08) 1px, transparent 1px), linear-gradient(to bottom, rgba(0,0,0,.08) 1px, transparent 1px)", backgroundSize: "8% 8%" }} /> : null}
               {guides ? <div className="pointer-events-none absolute left-1/2 top-0 h-full w-px bg-emerald/40" /> : null}
-              {elements.map((element) => (
+              {(slide.elements ?? []).map((element) => (
                 <button key={element.id} type="button" aria-label={element.text || element.kind} spellCheck className={`absolute overflow-hidden border text-left ${selected.includes(element.id) ? "border-ink" : "border-transparent"}`} style={{ left: `${element.x}%`, top: `${element.y}%`, width: `${element.w}%`, height: `${element.h}%`, color: `#${element.color}`, background: element.kind === "shape" ? `#${element.fill}` : element.highlight ? `#${element.highlight}` : "transparent", fontWeight: element.bold ? 700 : 400, fontStyle: element.italic ? "italic" : "normal", textDecoration: `${element.underline ? "underline" : ""} ${element.strike ? "line-through" : ""}`, textAlign: element.align, fontSize: element.fontSize * (zoom / 140), fontFamily: element.fontFamily, transform: `rotate(${element.rotation}deg)`, borderRadius: element.shape === "ellipse" ? "999px" : element.shape === "callout" ? "12px" : 0 }} onClick={(event) => { setSelected(event.shiftKey ? [...selected, element.id] : [element.id]); }} onPointerDown={(event) => {
                   const rect = board.current?.getBoundingClientRect();
                   if (!rect) return;
@@ -347,11 +398,19 @@ export function DeckEditor({ id, title, prompt, initial, initialTheme, initialSi
           {view === "notes" || view === "normal" ? <label className="mt-3 block text-sm">Speaker notes<TextInput aria-label="Speaker notes" value={slide.notes} onChange={(event) => commit(slides.map((item, itemIndex) => itemIndex === index ? { ...item, notes: event.target.value } : item))} className="mt-1" /></label> : null}
         </div>
         <aside className="flex min-h-0 flex-col border-l border-line p-3">
-          <p className="text-sm font-medium">Deck chat</p>
+          <label className="text-xs">Layout
+            <select aria-label="Slide layout" className="mt-1 h-9 w-full rounded-full border border-line bg-surface px-3 text-sm" value={slide.layout || "bullets"} onChange={(event) => commit(slides.map((item, itemIndex) => itemIndex === index ? { ...item, layout: event.target.value } : item))}>
+              {["title", "section", "bullets", "split", "kpi", "chart", "timeline", "table", "close", "quote", "cards", "fullbleed", "process", "comparison"].map((layout) => <option key={layout} value={layout}>{layout}</option>)}
+            </select>
+          </label>
+          {slide.chart ? <label className="mt-2 block text-xs">Chart values<input aria-label="Chart values" className="mt-1 h-9 w-full rounded-full border border-line px-3" value={slide.chart.values.join(", ")} onChange={(event) => { const values = event.target.value.split(",").map((part) => Number(part.trim())).filter((value) => Number.isFinite(value)); commit(slides.map((item, itemIndex) => itemIndex === index && item.chart ? { ...item, chart: { ...item.chart, values, placeholder: true, series: "[placeholder]" } } : item)); }} /></label> : null}
+          <label className="mt-2 block text-xs">Replace image<input aria-label="Replace image" type="file" accept="image/*" className="mt-1 block text-xs" onChange={(event) => { const file = event.target.files?.[0]; if (!file) return; const reader = new FileReader(); reader.onload = () => commit(slides.map((item, itemIndex) => itemIndex === index ? { ...item, image: { url: String(reader.result), alt: file.name, credit: "Uploaded in the editor" } } : item)); reader.readAsDataURL(file); }} /></label>
+          <p className="mt-4 text-sm font-medium">Deck chat</p>
           <p className="text-xs text-muted">Tag a slide with @slide-1 or @slide-1/title. The plan edits that slide only.</p>
           <Button size="sm" variant="secondary" className="mt-2" onClick={() => setChat(`@slide-${index + 1} `)}>Tag in chat</Button>
           <textarea aria-label="Deck chat" value={chat} onChange={(event) => setChat(event.target.value)} className="mt-2 min-h-24 w-full rounded-[14px] border border-line p-2 text-sm" placeholder="@slide-1 rewrite the copy" />
           <Button size="sm" className="mt-2" onClick={ask}>Plan edit</Button>
+          {made ? <FileCard name={made.name} href={made.href} mime="application/vnd.openxmlformats-officedocument.presentationml.presentation" /> : null}
           {proposal ? (
             <div className="mt-3 rounded-2xl border border-line p-3 text-sm">
               <p className="font-medium">Edit plan</p>

@@ -1,5 +1,6 @@
 import { jwtVerify } from "jose";
 import { NextResponse, type NextRequest } from "next/server";
+import { authNavigation } from "@/lib/auth-navigation";
 
 const COOKIE = "kibotai_session";
 
@@ -11,15 +12,6 @@ function secret() {
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
-  const open =
-    pathname === "/" ||
-    pathname === "/design" ||
-    pathname === "/login" ||
-    pathname === "/signup" ||
-    pathname.startsWith("/s/") ||
-    pathname === "/s" ||
-    pathname.startsWith("/api/auth/") ||
-    pathname === "/api/health";
   const token = request.cookies.get(COOKIE)?.value;
   const key = secret();
   let userId: string | null = null;
@@ -31,19 +23,22 @@ export async function middleware(request: NextRequest) {
       userId = null;
     }
   }
-  if (open) {
-    if (userId && (pathname === "/login" || pathname === "/signup")) {
-      return NextResponse.redirect(new URL("/home", request.url));
-    }
-    return NextResponse.next();
+  const decision = authNavigation({
+    pathname,
+    search: request.nextUrl.search,
+    userId,
+    desktop: process.env.KIBOTAI_DESKTOP === "1",
+  });
+  if (decision.action === "unauthorized") {
+    return NextResponse.json({ error: "Sign in to continue.", code: "unauthorized" }, { status: 401 });
   }
-  if (!userId) {
-    if (pathname.startsWith("/api/")) {
-      return NextResponse.json({ error: "Sign in to continue.", code: "unauthorized" }, { status: 401 });
-    }
+  if (decision.action === "redirect") {
     const url = request.nextUrl.clone();
-    url.pathname = "/login";
-    url.searchParams.set("next", pathname);
+    url.pathname = decision.pathname;
+    url.search = "";
+    for (const [name, value] of Object.entries(decision.params || {})) {
+      url.searchParams.set(name, value);
+    }
     return NextResponse.redirect(url);
   }
   return NextResponse.next();

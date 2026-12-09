@@ -90,7 +90,9 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       send({ type: "ready", conversationId: conversation.id, state: "thinking" });
       send({ type: "skills", skills: routed.chips });
       if (!model || !chain.some((candidate) => Boolean(keys.get(candidate.provider)))) {
-        const text = "This agent needs a chat model. Add a provider key, or pick a model in the agent settings.";
+        const named = preferred?.provider || model?.provider;
+        const text = named ? `No API key set for ${named} — open Settings` : "No API key set — open Settings";
+        send({ type: "error", message: text });
         const assistantMessage = await prisma.message.create({ data: { conversationId: conversation.id, turnId, role: "assistant", content: text } });
         send({ type: "delta", text });
         send({ type: "done", conversationId: conversation.id, userMessageId: userMessage.id, assistantMessageId: assistantMessage.id });
@@ -195,6 +197,22 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         userText: focusUserContent(body.content, body.quote),
         guidance: routed.guidance,
         collaboratorsSelected,
+        parallel: true,
+        onCheckpoint: async (snapshot) => {
+          await prisma.agentRun.upsert({
+            where: { id: turnId },
+            update: { step: snapshot.step, status: snapshot.status, stateJson: JSON.stringify(snapshot) },
+            create: {
+              id: turnId,
+              userId: user.id,
+              agentId: id,
+              goal: body.content.slice(0, 240),
+              status: snapshot.status,
+              step: snapshot.step,
+              stateJson: JSON.stringify(snapshot),
+            },
+          });
+        },
         onTeamMessage: async (message) => {
           const saved = await prisma.agentMessage.create({
             data: {

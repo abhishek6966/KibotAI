@@ -7,7 +7,7 @@ test.beforeEach(async ({ page }) => {
 
 test("landing anchors and login control", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("link", { name: "Login →" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Login →" }).first()).toBeVisible();
   for (const label of ["Models", "FAQs", "Enterprise"]) {
     await page.getByRole("link", { name: label }).first().click();
     await expect(page.locator(`#${label.toLowerCase() === "faqs" ? "faqs" : label.toLowerCase()}`)).toBeVisible();

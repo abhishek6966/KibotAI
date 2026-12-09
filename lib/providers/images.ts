@@ -1,5 +1,6 @@
 import { authHeaders, PROVIDERS } from "@/lib/providers/catalog";
 import { unpackCredential } from "@/lib/providers/credential";
+import { refineImagePrompt, shouldRetryImage, sniffImage } from "@/lib/providers/image-check";
 import { ProviderError, type FetchLike, type ProviderId } from "@/lib/providers/types";
 import { redact } from "@/lib/redact";
 
@@ -19,15 +20,22 @@ export async function generateImage(args: {
   key: string;
   prompt: string;
   ratio?: string;
+  seed?: number;
+  negative?: string;
+  count?: number;
   fetchImpl?: FetchLike;
   signal?: AbortSignal;
+  onStatus?: (message: string) => void;
 }): Promise<GeneratedFile> {
   const fetchImpl = args.fetchImpl ?? fetch;
   const ratio = SIZE[args.ratio ?? "1:1"] ?? SIZE["1:1"];
+  args.onStatus?.(`Calling ${PROVIDERS[args.provider]?.label || args.provider}`);
   try {
-    if (args.provider === "google") return await geminiImage(args, fetchImpl, ratio);
+    if (args.provider === "google") return await geminiImage(args, fetchImpl, args.ratio ?? "1:1");
     if (args.provider === "fal") return await falImage(args, fetchImpl, ratio);
     if (args.provider === "replicate") return await replicateImage(args, fetchImpl);
+    if (args.provider === "stability") return await stabilityImage(args, fetchImpl);
+    if (args.provider === "huggingface" && /flux|stable|sdxl|sd3|diffusion|image/i.test(args.modelId)) return await huggingfaceImage(args, fetchImpl);
     if (PROVIDERS[args.provider].kind === "openai") return await openAiImage(args, fetchImpl, ratio.openai);
     if (PROVIDERS[args.provider].kind === "image") return await providerImage(args, fetchImpl);
   } catch (error) {
@@ -93,14 +101,14 @@ export async function editImage(args: {
   throw new ProviderError("This model cannot edit images. Switch to an OpenAI or Gemini image model.", 400, args.provider, false);
 }
 
-async function providerImage(args: { provider: ProviderId; modelId: string; key: string; prompt: string; signal?: AbortSignal }, fetchImpl: FetchLike): Promise<GeneratedFile> {
+async function providerImage(args: { provider: ProviderId; modelId: string; key: string; prompt: string; signal?: AbortSignal; seed?: number; negative?: string }, fetchImpl: FetchLike): Promise<GeneratedFile> {
   const spec = PROVIDERS[args.provider];
   const cred = unpackCredential(args.key);
   if (!spec.imageUrl) throw new ProviderError(`${spec.label} has no image adapter.`, 400, args.provider, false);
   const response = await fetchImpl(spec.imageUrl, {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json, image/*", ...authHeaders(spec, cred.key) },
-    body: JSON.stringify({ prompt: args.prompt, model: args.modelId, output_format: "png" }),
+    body: JSON.stringify({ prompt: args.prompt, model: args.modelId, output_format: "png", seed: args.seed, negative_prompt: args.negative }),
     signal: args.signal,
   });
   if (!response.ok) throw await asError(response, args.provider);
@@ -109,14 +117,14 @@ async function providerImage(args: { provider: ProviderId; modelId: string; key:
   return { ...(await fileFromImageJson(await response.json(), fetchImpl)), prompt: args.prompt };
 }
 
-async function openAiImage(args: { provider: ProviderId; modelId: string; key: string; prompt: string; signal?: AbortSignal }, fetchImpl: FetchLike, size: string) {
+async function openAiImage(args: { provider: ProviderId; modelId: string; key: string; prompt: string; signal?: AbortSignal; count?: number }, fetchImpl: FetchLike, size: string) {
   const spec = PROVIDERS[args.provider];
   const cred = unpackCredential(args.key);
   const base = (cred.baseUrl || spec.base || "").replace(/\/$/, "");
   const response = await fetchImpl(`${base}/images/generations`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...authHeaders(spec, cred.key) },
-    body: JSON.stringify({ model: args.modelId, prompt: args.prompt, size, n: 1, response_format: "b64_json" }),
+    body: JSON.stringify({ model: args.modelId, prompt: args.prompt, size, n: Math.min(4, Math.max(1, args.count || 1)), response_format: "b64_json" }),
     signal: args.signal,
   });
   if (!response.ok) {
@@ -132,18 +140,78 @@ async function openAiImage(args: { provider: ProviderId; modelId: string; key: s
   return { ...(await fileFromImageJson(await response.json(), fetchImpl)), prompt: args.prompt };
 }
 
+/** One retry with a tighter prompt when the provider returns a non-image body. */
+export async function generateImageChecked(args: Parameters<typeof generateImage>[0]): Promise<GeneratedFile> {
+  let prompt = args.prompt;
+  let last: Error | null = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    args.onStatus?.(attempt === 0 ? "Calling the image model" : "Retrying with a clearer prompt");
+    try {
+      const file = await generateImage({ ...args, prompt });
+      const mime = sniffImage(file.bytes);
+      if (!mime) {
+        last = new ProviderError("The provider returned a file that is not an image.", 502, args.provider, true);
+        if (shouldRetryImage(false, attempt)) {
+          prompt = refineImagePrompt(args.prompt, attempt + 1);
+          continue;
+        }
+        throw last;
+      }
+      args.onStatus?.("Checking the file");
+      return { ...file, mime };
+    } catch (error) {
+      last = error instanceof Error ? error : new Error("image failed");
+      if (!shouldRetryImage(false, attempt)) throw last;
+      prompt = refineImagePrompt(args.prompt, attempt + 1);
+    }
+  }
+  throw last ?? new ProviderError("Image generation failed.", 502, args.provider, true);
+}
+
+async function stabilityImage(args: { key: string; prompt: string; ratio?: string; signal?: AbortSignal }, fetchImpl: FetchLike): Promise<GeneratedFile> {
+  const spec = PROVIDERS.stability;
+  const form = new FormData();
+  form.set("prompt", args.prompt);
+  form.set("output_format", "png");
+  form.set("aspect_ratio", args.ratio && args.ratio in SIZE ? args.ratio : "1:1");
+  const response = await fetchImpl(spec.imageUrl || "", {
+    method: "POST",
+    headers: { Accept: "image/*", Authorization: `Bearer ${unpackCredential(args.key).key}` },
+    body: form,
+    signal: args.signal,
+  });
+  if (!response.ok) throw await asError(response, "stability");
+  const mime = response.headers.get("content-type") || "";
+  if (mime.startsWith("image/")) return { mime, bytes: Buffer.from(await response.arrayBuffer()), prompt: args.prompt };
+  return { ...(await fileFromImageJson(await response.json(), fetchImpl)), prompt: args.prompt };
+}
+
+async function huggingfaceImage(args: { modelId: string; key: string; prompt: string; signal?: AbortSignal }, fetchImpl: FetchLike): Promise<GeneratedFile> {
+  const response = await fetchImpl(`https://router.huggingface.co/hf-inference/models/${encodeURIComponent(args.modelId)}`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${unpackCredential(args.key).key}`, "Content-Type": "application/json", Accept: "image/png, application/json" },
+    body: JSON.stringify({ inputs: args.prompt }),
+    signal: args.signal,
+  });
+  if (!response.ok) throw await asError(response, "huggingface");
+  const mime = response.headers.get("content-type") || "";
+  if (mime.startsWith("image/")) return { mime, bytes: Buffer.from(await response.arrayBuffer()), prompt: args.prompt };
+  return { ...(await fileFromImageJson(await response.json(), fetchImpl)), prompt: args.prompt };
+}
+
 async function geminiImage(
   args: { provider: ProviderId; modelId: string; key: string; prompt: string; signal?: AbortSignal },
   fetchImpl: FetchLike,
-  ratio: { width: number; height: number },
+  ratioLabel = "1:1",
 ) {
   const id = args.modelId.toLowerCase();
+  const aspect = ["1:1", "16:9", "9:16", "4:3", "3:4"].includes(ratioLabel) ? ratioLabel : "1:1";
   if (id.includes("imagen")) {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(args.modelId)}:predict`;
     const response = await fetchImpl(url, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": args.key },
-      body: JSON.stringify({ instances: [{ prompt: args.prompt }], parameters: { sampleCount: 1, aspectRatio: `${ratio.width}:${ratio.height}` } }),
+      body: JSON.stringify({ instances: [{ prompt: args.prompt }], parameters: { sampleCount: 1, aspectRatio: aspect } }),
       signal: args.signal,
     });
     if (!response.ok) throw await asError(response, args.provider);

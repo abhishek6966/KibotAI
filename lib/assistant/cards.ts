@@ -1,4 +1,4 @@
-export type StepState = "waiting" | "active" | "done";
+export type StepState = "waiting" | "active" | "done" | "error";
 
 export type FeedCard =
   | { id: string; kind: "ack"; text: string }
@@ -96,6 +96,24 @@ export function advanceSteps(cards: FeedCard[], stage: "plan" | "act" | "verify"
       items: card.items.map((item) => {
         const at = order.indexOf(item.label);
         return { ...item, state: at < index ? "done" : at === index ? "active" : "waiting" };
+      }),
+    };
+  });
+}
+
+export function failSteps(cards: FeedCard[]): FeedCard[] {
+  return cards.map((card) => {
+    if (card.kind !== "steps") return card;
+    let failed = false;
+    return {
+      ...card,
+      items: card.items.map((item) => {
+        if (item.state === "done") return item;
+        if (!failed) {
+          failed = true;
+          return { ...item, state: "error" as const };
+        }
+        return item;
       }),
     };
   });

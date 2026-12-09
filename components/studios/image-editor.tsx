@@ -5,6 +5,8 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Range, TextInput } from "@/components/ui/bits";
+import { interpolateStroke, mapPointer, paintsFromPointer, ringCenter, stampKind } from "@/lib/image/brush";
+import { classifyEdit, shouldSendMask } from "@/lib/image/instruct";
 import { Select } from "@/components/ui/select";
 
 type Tool = "paint" | "eraser" | "mask" | "clone" | "heal" | "blur" | "sharpen" | "smudge" | "dodge" | "burn" | "marquee" | "wand";
@@ -93,7 +95,7 @@ export function ImageEditor({ title, src }: { title: string; src: string }) {
   const [cursor, setCursor] = useState<{ x: number; y: number; show: boolean }>({ x: 0, y: 0, show: false });
   const [layers, setLayers] = useState<Layer[]>([]);
   const [maskOn, setMaskOn] = useState(true);
-  const [compare, setCompare] = useState(50);
+  const [compare, setCompare] = useState(0);
   const [versions, setVersions] = useState<string[]>([]);
   const [variants, setVariants] = useState<string[]>([]);
   const [status, setStatus] = useState("");
@@ -176,7 +178,7 @@ export function ImageEditor({ title, src }: { title: string; src: string }) {
     }
     if (maskOn && maskCanvas) {
       ctx.save();
-      ctx.globalAlpha = 0.45;
+      ctx.globalAlpha = 0.35;
       ctx.drawImage(maskCanvas, 0, 0);
       ctx.restore();
     }
@@ -192,8 +194,8 @@ export function ImageEditor({ title, src }: { title: string; src: string }) {
       for (const canvas of [view.current, paint.current, mask.current, base.current, original.current]) ensure(canvas, width, height);
       const baseCtx = base.current?.getContext("2d");
       const originalCtx = original.current?.getContext("2d");
-      if (baseCtx) baseCtx.imageSmoothingEnabled = false;
-      if (originalCtx) originalCtx.imageSmoothingEnabled = false;
+      if (baseCtx) baseCtx.imageSmoothingEnabled = true;
+      if (originalCtx) originalCtx.imageSmoothingEnabled = true;
       baseCtx?.drawImage(image, 0, 0, width, height);
       originalCtx?.drawImage(image, 0, 0, width, height);
       const maskCtx = mask.current?.getContext("2d");
@@ -222,11 +224,8 @@ export function ImageEditor({ title, src }: { title: string; src: string }) {
   function point(event: React.PointerEvent<HTMLCanvasElement>) {
     const rect = event.currentTarget.getBoundingClientRect();
     const canvas = view.current!;
-    return {
-      x: ((event.clientX - rect.left) / rect.width) * canvas.width,
-      y: ((event.clientY - rect.top) / rect.height) * canvas.height,
-      pressure: event.pointerType === "pen" ? Math.max(0.15, event.pressure || 0.5) : 1,
-    };
+    const mapped = mapPointer(event.clientX, event.clientY, rect, canvas.width, canvas.height);
+    return { ...mapped, pressure: event.pointerType === "pen" ? Math.max(0.15, event.pressure || 0.5) : 1 };
   }
 
   function snapshot() {
@@ -274,9 +273,10 @@ export function ImageEditor({ title, src }: { title: string; src: string }) {
       return;
     } else ctx.fillStyle = color;
     ctx.beginPath();
-    if (tip === "square") ctx.rect(x - radius, y - radius, radius * 2, radius * 2);
+    const kind = stampKind(tip, hardness);
+    if (kind === "rect") ctx.rect(x - radius, y - radius, radius * 2, radius * 2);
     else ctx.arc(x, y, radius, 0, Math.PI * 2);
-    if (tip === "soft" || hardness < 100) {
+    if (kind === "radial") {
       const gradient = ctx.createRadialGradient(x, y, radius * (hardness / 100), x, y, radius);
       gradient.addColorStop(0, tool === "mask" ? "rgba(225,29,72,0.85)" : color);
       gradient.addColorStop(1, "transparent");
@@ -290,6 +290,7 @@ export function ImageEditor({ title, src }: { title: string; src: string }) {
   }
 
   function pointerDown(event: React.PointerEvent<HTMLCanvasElement>) {
+    if (!paintsFromPointer(event.button, event.buttons)) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     const here = point(event);
     if (tool === "clone" && event.altKey) { source.current = here; setStatus("Clone source set."); return; }
@@ -303,13 +304,13 @@ export function ImageEditor({ title, src }: { title: string; src: string }) {
 
   function pointerMove(event: React.PointerEvent<HTMLCanvasElement>) {
     const rect = event.currentTarget.getBoundingClientRect();
-    setCursor({ x: event.clientX - rect.left, y: event.clientY - rect.top, show: true });
+    const ring = ringCenter(event.clientX, event.clientY, rect);
+    setCursor({ x: ring.x, y: ring.y, show: true });
     if (!drawing.current || !last.current) return;
+    if (!paintsFromPointer(event.button, event.buttons)) return;
     const here = point(event);
-    const step = Math.max(1, (size * spacing) / 100);
-    const distance = Math.hypot(here.x - last.current.x, here.y - last.current.y);
-    if (distance < step && tool !== "smudge") return;
-    dab(here.x, here.y, here.pressure);
+    const samples = interpolateStroke(last.current, here, size);
+    for (const sample of samples) dab(sample.x, sample.y, here.pressure);
     if (tool === "smudge" && base.current) {
       const ctx = paint.current?.getContext("2d");
       ctx?.drawImage(base.current, last.current.x, last.current.y, size, size, here.x, here.y, size, size);
@@ -370,6 +371,14 @@ export function ImageEditor({ title, src }: { title: string; src: string }) {
   }
 
   async function ai(mode: string) {
+    const plan = classifyEdit(mode);
+    if (plan.kind === "local") {
+      if (plan.op === "warmth") setLayers((current) => [...current, blankLayer({ name: "Warmth", kind: "adjust", temperature: 0.35 })]);
+      if (plan.op === "brightness") setLayers((current) => [...current, blankLayer({ name: "Brightness", kind: "adjust", exposure: 0.2 })]);
+      if (plan.op === "text") setLayers((current) => [...current, blankLayer({ name: "Text", kind: "text", text: plan.text || "Hello" })]);
+      setStatus("Applied on this machine. No image model was called.");
+      return;
+    }
     const canvas = view.current;
     const maskCanvas = mask.current;
     if (!canvas) return;
@@ -384,7 +393,8 @@ export function ImageEditor({ title, src }: { title: string; src: string }) {
       const maskBlob = await new Promise<Blob | null>((resolve) => maskCanvas?.toBlob(resolve));
       if (!imageBlob) return;
       form.set("image", imageBlob, "image.png");
-      if (maskBlob) form.set("mask", maskBlob, "mask.png");
+      const maskInk = Boolean(maskCanvas && maskCanvas.width && shouldSendMask(maskOn, plan));
+      if (maskBlob && maskInk) form.set("mask", maskBlob, "mask.png");
       const response = await fetch("/api/images/edit", { method: "POST", body: form });
       const body = await response.json();
       if (!response.ok) { setStatus(body.error || "Connect an image model to run this."); return; }
@@ -402,9 +412,9 @@ export function ImageEditor({ title, src }: { title: string; src: string }) {
         {TOOLS.map((item) => <Button key={item} size="sm" variant={tool === item ? "default" : "secondary"} onClick={() => setTool(item)} className="h-auto min-h-9 whitespace-normal px-2 py-1 text-left text-[11px] capitalize">{item}</Button>)}
       </nav>
       <div className={`relative min-h-[50vh] overflow-auto p-4 ${grid ? "bg-[linear-gradient(to_right,#e5e7eb_1px,transparent_1px),linear-gradient(to_bottom,#e5e7eb_1px,transparent_1px)] bg-[size:24px_24px]" : "dotgrid"}`}>
-        <div className="relative mx-auto w-fit" style={{ transform: `scale(${zoom})`, transformOrigin: "top left" }}>
+        <div className="relative mx-auto w-fit">
           <canvas ref={original} className="absolute inset-0 h-full w-full" />
-          <canvas ref={view} className="relative touch-none" style={{ width: "min(100%, 960px)", height: "auto", clipPath: `inset(0 0 0 ${compare}%)` }} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={() => { drawing.current = false; last.current = null; }} onPointerLeave={() => setCursor((current) => ({ ...current, show: false }))} onWheel={(event) => { event.preventDefault(); setZoom((value) => Math.max(0.25, Math.min(4, value + (event.deltaY < 0 ? 0.1 : -0.1)))); }} />
+          <canvas ref={view} className="relative touch-none" style={{ width: `min(100%, ${Math.round(960 * zoom)}px)`, height: "auto", cursor: "none", clipPath: compare > 0 ? `inset(0 0 0 ${compare}%)` : undefined }} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={() => { drawing.current = false; last.current = null; }} onPointerLeave={() => setCursor((current) => ({ ...current, show: false }))} onWheel={(event) => { event.preventDefault(); setZoom((value) => Math.max(0.5, Math.min(2, value + (event.deltaY < 0 ? 0.1 : -0.1)))); }} />
           <canvas ref={paint} className="hidden" />
           <canvas ref={mask} className="hidden" />
           <canvas ref={base} className="hidden" />
@@ -412,7 +422,7 @@ export function ImageEditor({ title, src }: { title: string; src: string }) {
         </div>
       </div>
       <aside className="max-h-[50vh] space-y-3 overflow-auto border-t border-line bg-surface p-3 lg:max-h-none lg:border-t-0 lg:border-l">
-        <Link href="/images" className="text-sm">Back</Link>
+        <Link href="/images" className="text-sm" aria-label="Back to Image Studio">Back to Image Studio</Link>
         <h1 className="truncate font-medium">{title}</h1>
         <Range label="Brush size" value={size} min={1} max={500} onChange={setSize} />
         <TextInput aria-label="Brush size number" type="number" min={1} max={500} value={size} onChange={(event) => setSize(Math.max(1, Math.min(500, Number(event.target.value) || 1)))} className="h-9" />

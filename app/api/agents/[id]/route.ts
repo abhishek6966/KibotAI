@@ -20,6 +20,7 @@ const schema = z.object({
     key: z.enum(["workspace", "manage", "delete"]),
     value: z.enum(["allow", "ask", "deny"]),
   }).optional(),
+  voice: z.object({ voice: z.string().max(40).optional(), rate: z.number().optional(), pushToTalk: z.boolean().optional() }).optional(),
 });
 
 export async function PATCH(request: Request, context: { params: Promise<{ id: string }> }) {
@@ -35,6 +36,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
       for (const key of PERMISSION_KEYS) permissions = revokePermission(permissions, key);
     } else if (body.revoke) permissions = revokePermission(permissions, body.revoke);
     if (body.permission) permissions = setPermission(permissions, body.permission.key, body.permission.value);
+    const voice = body.voice ? { ...JSON.parse(agent.voiceJson || "{}"), ...body.voice } : null;
     await prisma.agent.update({
       where: { id },
       data: {
@@ -45,6 +47,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
         tools: body.tools ? JSON.stringify(body.tools) : agent.tools,
         permissionsJson: permissions,
         mascot: body.mascot ? JSON.stringify(body.mascot) : agent.mascot,
+        voiceJson: voice ? JSON.stringify(voice) : agent.voiceJson,
       },
     });
     if (body.revoke || body.revokeAll || body.permission) {

@@ -17,14 +17,14 @@ export function Section({ title, children, action }: { title: string; children: 
   );
 }
 
-export function ErrorBanner({ code, detail, onRetry }: { code: ErrorCode; detail?: string; onRetry?: () => void }) {
+export function ErrorBanner({ code, detail, title, onRetry }: { code: ErrorCode; detail?: string; title?: string; onRetry?: () => void }) {
   const copy = ERRORS[code];
   useEffect(() => { logError(code, detail); }, [code, detail]);
-  const href = code === "invalid_key" ? "/settings/keys" : code === "permission_denied" ? "/settings/profile" : code === "not_found" ? "/home" : undefined;
+  const href = code === "invalid_key" || code === "no_key" ? "/settings/keys" : code === "permission_denied" ? "/settings/profile" : code === "not_found" ? "/home" : undefined;
   return (
     <div role="alert" className="rounded-[var(--radius-control)] border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-ink">
-      <p className="font-medium">{copy.title}</p>
-      <p className="mt-1 text-muted">{copy.body}</p>
+      <p className="font-medium">{title || copy.title}</p>
+      <p className="mt-1 text-muted">{detail || copy.body}</p>
       <p className="mt-2 font-mono text-xs text-muted">{copy.log}</p>
       <div className="mt-3">
         {href ? <Button size="sm" variant="secondary" asChild><Link href={href}>{copy.action}</Link></Button> : <Button size="sm" variant="secondary" onClick={onRetry}>{copy.action}</Button>}

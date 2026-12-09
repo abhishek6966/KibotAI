@@ -3,8 +3,9 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { apiUser, fail, unauthorized } from "@/lib/server/http";
-import { permissionMap } from "@/lib/agents/permissions";
+import { blockTerminal, permissionMap } from "@/lib/agents/permissions";
 import { LIMITS, classifyCommand, detectPort, loopDecision, parseDiagnostics, proposeDiff, safeEnv } from "@/lib/terminal/policy";
+import { blocksLocalShell } from "@/lib/runtime/hosted";
 
 const schema = z.object({
   projectId: z.string(),
@@ -16,12 +17,14 @@ const schema = z.object({
 export async function POST(request: Request) {
   const user = await apiUser();
   if (!user) return unauthorized();
+  if (blocksLocalShell()) return fail(new Error("The terminal is off on a hosted deploy."), 403);
   try {
     const body = schema.parse(await request.json());
     const project = await prisma.project.findFirst({ where: { id: body.projectId, userId: user.id } });
     if (!project?.rootPath) return fail(new Error("This project has no folder yet."), 404);
     const permissions = permissionMap(null, []);
-    if (permissions.terminal === "deny" || request.headers.get("x-kibotai-terminal") === "deny") return fail(new Error("Terminal is revoked."), 403);
+    const headerDecision = request.headers.get("x-kibotai-terminal");
+    if (blockTerminal(permissions.terminal) || blockTerminal(headerDecision)) return fail(new Error("Terminal is revoked."), 403);
     const decision = classifyCommand(body.command, project.rootPath);
     if (decision === "block") {
       await prisma.agentAudit.create({ data: { userId: user.id, agentName: "terminal", action: "terminal", decision: "block", detail: body.command } }).catch(() => undefined);

@@ -1,7 +1,23 @@
-export const LAYOUTS = ["title", "section", "bullets", "split", "kpi", "chart", "timeline", "table", "close"] as const;
+export const LAYOUTS = ["title", "section", "bullets", "split", "kpi", "chart", "timeline", "table", "close", "comparison", "process", "funnel", "matrix", "quote", "team", "roadmap", "big-number", "image-led"] as const;
 export type LayoutId = (typeof LAYOUTS)[number];
 
-export type DeckChart = { labels: string[]; values: number[]; series: string; placeholder?: boolean };
+export type ChartStyle = "bar" | "line" | "dots" | "pie" | "donut" | "area" | "stacked" | "funnel" | "scatter" | "combo";
+export type DeckChart = { labels: string[]; values: number[]; series: string; placeholder?: boolean; style?: ChartStyle; series2?: number[]; source?: string };
+
+export type DeckDesign = {
+  signature: string;
+  seed: number;
+  art: string;
+  chart: "bar" | "line" | "dots";
+  fontDisplay: string;
+  fontBody: string;
+  accent: string;
+  bg: string;
+  ink: string;
+  muted: string;
+  card: string;
+  glow: string;
+};
 export type DeckImage = { url: string; alt: string; credit: string };
 export type DeckKpi = { label: string; value: string; note: string };
 export type DeckStep = { label: string; text: string };
@@ -52,6 +68,8 @@ export type DesignedDeck = {
   tone: string;
   tier: "local" | "model" | "frontier";
   sources: { title: string; note: string }[];
+  design?: DeckDesign;
+  motion?: "none" | "fade" | "push" | "wipe" | "split";
   slides: EngineSlide[];
 };
 

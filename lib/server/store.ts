@@ -5,6 +5,7 @@ import type { User } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { decryptSecret } from "@/lib/crypto";
 import { jsonParse } from "@/lib/utils";
+import { mediaBackend } from "@/lib/runtime/hosted";
 import { parseModelRef } from "@/lib/providers/classify";
 import { rankModels } from "@/lib/providers/assign";
 import { chatUseCase, classifyIntent, selectChatModels } from "@/lib/providers/router";
@@ -166,6 +167,10 @@ const mediaRoot = () => {
 };
 
 export async function saveMedia(userId: string, id: string, ext: string, bytes: Buffer) {
+  if (mediaBackend() !== "disk") {
+    const durable = await import("@/lib/server/media-store");
+    return durable.saveMedia(userId, id, ext, bytes);
+  }
   const dir = path.join(mediaRoot(), userId);
   await mkdir(dir, { recursive: true });
   const relative = path.join(userId, `${id}${ext}`);
@@ -174,6 +179,10 @@ export async function saveMedia(userId: string, id: string, ext: string, bytes: 
 }
 
 export async function readMedia(relative: string) {
+  if (relative.startsWith("db:") || relative.startsWith("s3:")) {
+    const durable = await import("@/lib/server/media-store");
+    return durable.readMedia(relative);
+  }
   return readFile(mediaFilePath(relative));
 }
 

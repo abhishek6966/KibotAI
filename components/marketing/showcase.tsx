@@ -26,7 +26,7 @@ export function Showcase({ models }: { models: PublicModel[] }) {
   const Icon = feature.icon;
 
   return (
-    <section className="relative z-10 -mt-16 rounded-[28px] bg-gradient-to-br from-[#C9F4EA] to-[#D7EBFA] p-4 sm:p-8" onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onFocusCapture={() => setPaused(true)} onBlurCapture={() => setPaused(false)} aria-label="Product demo">
+    <section className="relative z-0 -mt-16 rounded-[28px] bg-gradient-to-br from-[#C9F4EA] to-[#D7EBFA] p-4 sm:p-8" onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onFocusCapture={() => setPaused(true)} onBlurCapture={() => setPaused(false)} aria-label="Product demo">
       <div className="relative z-20 flex justify-between gap-1 overflow-x-auto pb-3 sm:justify-center sm:gap-5" role="tablist">
         {FEATURES.map((item, index) => {
           const ItemIcon = item.icon;

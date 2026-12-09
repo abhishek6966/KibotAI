@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { DEFAULT_BUDGETS, type RunBudgets } from "@/lib/agents/budgets";
+import { waves } from "@/lib/agents/parallel";
 import { fenceUntrusted } from "@/lib/agents/fence";
 import {
   runAgentTurn,
@@ -24,7 +26,7 @@ const planSchema = z.object({
     task: z.string().trim().min(1),
     dependsOn: z.array(z.string()).default([]),
     delegateTo: z.string().trim().nullable().optional(),
-  })).min(1).max(4).superRefine((steps, context) => {
+  })).min(1).max(12).superRefine((steps, context) => {
     const seen = new Set<string>();
     for (const [index, step] of steps.entries()) {
       if (seen.has(step.id)) {
@@ -122,6 +124,9 @@ export async function runCoordinatedTurn(options: {
   collaboratorsSelected?: boolean;
   onProgress?: (progress: CoordinationProgress) => void | Promise<void>;
   onTeamMessage?: (message: AgentTeamMessage) => void | Promise<void>;
+  budgets?: Partial<RunBudgets>;
+  parallel?: boolean;
+  onCheckpoint?: (snapshot: { step: number; status: string; completed: string[]; scratchpad: string }) => Promise<void> | void;
 }): Promise<{
   text: string;
   plan: PlannedStep[];
@@ -135,7 +140,8 @@ export async function runCoordinatedTurn(options: {
   const delegations: { to: string; task: string; result: string }[] = [];
   const notes: string[] = [];
   const teamMessages: AgentTeamMessage[] = [];
-  const budget: AgentRunBudget = { toolCalls: 0, maxToolCalls: 40 };
+  const planLimit = options.budgets?.planSteps ?? DEFAULT_BUDGETS.planSteps;
+  const budget: AgentRunBudget = { toolCalls: 0, maxToolCalls: options.budgets?.toolCalls ?? DEFAULT_BUDGETS.toolCalls };
   const context = options.history.slice(-12).map((item) => `${item.role}: ${item.content}`).join("\n\n");
   const savedMemory = options.lead.memories.length
     ? fenceUntrusted("saved memory", options.lead.memories.join("\n"))
@@ -163,13 +169,13 @@ export async function runCoordinatedTurn(options: {
   const planned = await completeJson(
     options.complete,
     "Planner",
-    `Create a short, dependency-aware plan in execution order. Use Researcher for gathering evidence and Analyst/Coder for reasoning or producing work. For questions about the user's own chats or workspace, use the workspace tool instead of asking the user to retrieve data. ${options.collaboratorsSelected ? "The user explicitly selected the listed collaborators. Reserve a task for each selected collaborator; the coordinator will assign those steps in order, and later agents receive completed handoffs. Never assign work to an agent that is still working." : "Assign a task to a configured specialist only when its skills/tools fit."} Do not exceed four steps. Dependencies must refer only to earlier step ids. Shape: {\"steps\":[{\"id\":string,\"role\":\"researcher\"|\"analyst_coder\",\"task\":string,\"dependsOn\":string[],\"delegateTo\":string|null}]}.`,
+    `Create a short, dependency-aware plan in execution order. Use Researcher for gathering evidence and Analyst/Coder for reasoning or producing work. For questions about the user's own chats or workspace, use the workspace tool instead of asking the user to retrieve data. ${options.collaboratorsSelected ? "The user explicitly selected the listed collaborators. Reserve a task for each selected collaborator; the coordinator will assign those steps in order, and later agents receive completed handoffs. Never assign work to an agent that is still working." : "Assign a task to a configured specialist only when its skills/tools fit."} Do not exceed ${planLimit} steps. Dependencies must refer only to earlier step ids. Shape: {\"steps\":[{\"id\":string,\"role\":\"researcher\"|\"analyst_coder\",\"task\":string,\"dependsOn\":string[],\"delegateTo\":string|null}]}.`,
     `${request}\n\nSupervisor brief:\n${JSON.stringify(supervision)}\n\nConfigured agents:\n${JSON.stringify(roster)}`,
     planSchema,
   );
   const plannedSteps = options.collaboratorsSelected
-    ? planned.steps.slice(0, Math.max(1, 4 - options.specialists.length)).map((step) => ({ ...step, delegateTo: null }))
-    : planned.steps;
+    ? planned.steps.slice(0, Math.max(1, planLimit - options.specialists.length)).map((step) => ({ ...step, delegateTo: null }))
+    : planned.steps.slice(0, planLimit);
   const plan: PlannedStep[] = plannedSteps.map((step) => ({
     ...step,
     dependsOn: step.dependsOn.filter((dependency) => plannedSteps.some((candidate) => candidate.id === dependency)),
@@ -251,11 +257,20 @@ export async function runCoordinatedTurn(options: {
       await options.onTeamMessage?.(message);
     }
     trace.push({ role: roleName, action: `${step.id} work`, result: result.text.slice(0, 1200), status: "done" });
+    await options.onCheckpoint?.({
+      step: results.length,
+      status: blockingQuestion ? "needs-input" : "running",
+      completed: results.map((item) => item.step.id),
+      scratchpad: results.map((item) => `${item.step.id}: ${item.text}`).join("\n").slice(0, 8000),
+    });
     return result;
   };
 
-  for (const step of plan) {
-    await runStep(step);
+  const groups = options.parallel ? waves(plan.map((step) => ({ id: step.id, dependsOn: step.dependsOn }))) : plan.map((step) => [step.id]);
+  for (const group of groups) {
+    const steps = group.map((id) => plan.find((step) => step.id === id)).filter((step): step is PlannedStep => Boolean(step));
+    if (options.parallel && steps.length > 1) await Promise.all(steps.map((step) => runStep(step)));
+    else for (const step of steps) await runStep(step);
     if (blockingQuestion) break;
   }
   if (blockingQuestion) {

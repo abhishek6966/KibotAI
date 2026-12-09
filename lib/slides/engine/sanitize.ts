@@ -1,5 +1,5 @@
 import { themeIdFromName, type EngineThemeId } from "@/lib/slides/engine/themes";
-import { isLayout, LAYOUTS, type DeckMediaItem, type DesignedDeck, type EngineSlide, type LayoutId, type SlideTextStyle } from "@/lib/slides/engine/types";
+import { isLayout, LAYOUTS, type DeckDesign, type DeckMediaItem, type DesignedDeck, type EngineSlide, type LayoutId, type SlideTextStyle } from "@/lib/slides/engine/types";
 
 const ICON_NAMES = new Set([
   "ArrowRight", "Briefcase", "CheckCircle2", "Compass", "Globe", "Handshake", "Leaf",
@@ -143,7 +143,7 @@ function sanitizeSlide(value: unknown, fallback: EngineSlide, index: number, pre
       ? bullet.replace(/\b\d+(?:\.\d+)?%/g, "[placeholder]")
       : bullet)
     : raw.bullets;
-  const bullets = stringList(rawBullets, fallback.bullets, 5, 120);
+  const bullets = stringList(rawBullets, fallback.bullets, 6, 120);
   while (bullets.length < 3) bullets.push(fallback.bullets[bullets.length] ?? "Confirm the next useful step.");
   const layout = distinctLayout(raw.layout, fallback.layout, previous);
   const rawIcon = typeof raw.icon === "string" && ICON_NAMES.has(raw.icon) ? raw.icon : fallback.icon;
@@ -177,6 +177,9 @@ function sanitizeSlide(value: unknown, fallback: EngineSlide, index: number, pre
       values: chartValues,
       series: shortText(rawChart?.series, fallback.chart?.series ?? "Outcome", 48),
       placeholder: typeof rawChart?.placeholder === "boolean" ? rawChart.placeholder : sourceCount === 0,
+      style: ["bar", "line", "dots", "pie", "donut", "area", "stacked", "funnel", "scatter", "combo"].includes(String(rawChart?.style))
+        ? rawChart?.style as "bar" | "line" | "dots" | "pie" | "donut" | "area" | "stacked" | "funnel" | "scatter" | "combo"
+        : fallback.chart?.style,
     }
     : fallback.chart;
   const rawTable = isRecord(raw.table) ? raw.table : null;
@@ -191,7 +194,7 @@ function sanitizeSlide(value: unknown, fallback: EngineSlide, index: number, pre
     : fallback.table;
   const image = isRecord(raw.image)
     && typeof raw.image.url === "string"
-    && /^https:\/\//i.test(raw.image.url)
+    && (/^https:\/\//i.test(raw.image.url) || raw.image.url.startsWith("data:image/") || raw.image.url.startsWith("/api/media/"))
     ? {
       url: raw.image.url.slice(0, 1000),
       alt: shortText(raw.image.alt, fallback.image?.alt ?? "Presentation visual", 120),
@@ -226,7 +229,7 @@ export function reviewDesignedDeck(deck: DesignedDeck): string[] {
   if (!deck.slides.length) issues.push("Deck has no slides.");
   for (const [index, slide] of deck.slides.entries()) {
     if (slide.title.length > 75) issues.push(`Slide ${index + 1} title is too long.`);
-    if (slide.bullets.length > 5 || slide.bullets.some((bullet) => bullet.length > 120)) issues.push(`Slide ${index + 1} copy is too long.`);
+    if (slide.bullets.length > 6 || slide.bullets.some((bullet) => bullet.length > 120)) issues.push(`Slide ${index + 1} copy is too long.`);
     if (!slide.icon) issues.push(`Slide ${index + 1} has no visual.`);
     if (index > 0 && slide.layout === deck.slides[index - 1].layout) issues.push(`Slide ${index + 1} repeats the previous layout.`);
   }
@@ -271,6 +274,25 @@ function varyDeckLayouts(slides: EngineSlide[]) {
   });
 }
 
+function readDesign(value: unknown): DeckDesign | undefined {
+  if (!isRecord(value) || typeof value.signature !== "string") return undefined;
+  const chart = value.chart === "line" || value.chart === "dots" || value.chart === "bar" ? value.chart : "bar";
+  return {
+    signature: value.signature.slice(0, 400),
+    seed: typeof value.seed === "number" ? value.seed : 0,
+    art: typeof value.art === "string" ? value.art.slice(0, 40) : "editorial",
+    chart,
+    fontDisplay: typeof value.fontDisplay === "string" ? value.fontDisplay.slice(0, 120) : "Georgia, serif",
+    fontBody: typeof value.fontBody === "string" ? value.fontBody.slice(0, 120) : "Inter, sans-serif",
+    accent: typeof value.accent === "string" ? value.accent.slice(0, 16) : "#111111",
+    bg: typeof value.bg === "string" ? value.bg.slice(0, 16) : "#ffffff",
+    ink: typeof value.ink === "string" ? value.ink.slice(0, 16) : "#111111",
+    muted: typeof value.muted === "string" ? value.muted.slice(0, 16) : "#666666",
+    card: typeof value.card === "string" ? value.card.slice(0, 16) : "#ffffff",
+    glow: typeof value.glow === "string" ? value.glow.slice(0, 16) : "#eeeeee",
+  };
+}
+
 export function sanitizeDesignedDeck(value: unknown, fallback: DesignedDeck): { deck: DesignedDeck; accepted: boolean } {
   const raw = isRecord(value) ? value : null;
   const rawSlides = raw && Array.isArray(raw.slides) ? raw.slides : [];
@@ -297,6 +319,8 @@ export function sanitizeDesignedDeck(value: unknown, fallback: DesignedDeck): { 
     tier: raw.tier === "frontier" || raw.tier === "model" || raw.tier === "local" ? raw.tier : fallback.tier,
     sources,
     slides: variedSlides,
+    design: readDesign(raw.design) ?? fallback.design,
+    motion: raw.motion === "none" || raw.motion === "fade" || raw.motion === "push" || raw.motion === "wipe" || raw.motion === "split" ? raw.motion : fallback.motion,
   };
   const issues = reviewDesignedDeck(deck);
   return issues.length ? { deck: fallback, accepted: false } : { deck, accepted: true };

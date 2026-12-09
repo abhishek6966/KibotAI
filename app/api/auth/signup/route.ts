@@ -3,6 +3,8 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { SESSION_COOKIE, hashPassword, sessionCookieOptions, signSession } from "@/lib/auth";
 import { fail } from "@/lib/server/http";
+import { authLimiter, clientIp } from "@/lib/auth/rate-limit";
+import { signupEnabled } from "@/lib/runtime/hosted";
 
 const schema = z.object({
   name: z.string().trim().min(1).max(80),
@@ -12,6 +14,8 @@ const schema = z.object({
 
 export async function POST(request: Request) {
   try {
+    if (!signupEnabled()) return NextResponse.json({ error: "Signup is closed." }, { status: 403 });
+    if (!authLimiter(`${clientIp(request)}:signup`)) return NextResponse.json({ error: "Too many signup attempts. Wait a few minutes." }, { status: 429 });
     const body = schema.parse(await request.json());
     const email = body.email.toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {

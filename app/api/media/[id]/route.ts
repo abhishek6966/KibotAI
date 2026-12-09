@@ -3,7 +3,7 @@ import { stat } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { prisma } from "@/lib/db";
 import { apiUser, unauthorized } from "@/lib/server/http";
-import { mediaFilePath } from "@/lib/server/store";
+import { mediaFilePath, readMedia } from "@/lib/server/store";
 import { jsonParse } from "@/lib/utils";
 
 export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
@@ -16,6 +16,12 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   if (!meta.path) {
     if (item.preview?.startsWith("/seed/")) return Response.redirect(new URL(item.preview, "http://localhost"));
     return new Response("No file", { status: 404 });
+  }
+  if (meta.path.startsWith("db:") || meta.path.startsWith("s3:")) {
+    const bytes = await readMedia(meta.path);
+    return new Response(new Uint8Array(bytes), {
+      headers: { "Content-Type": meta.mime || "application/octet-stream", "Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff" },
+    });
   }
   const filePath = mediaFilePath(meta.path);
   const file = await stat(filePath);

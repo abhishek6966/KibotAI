@@ -1,5 +1,7 @@
 import { prisma } from "@/lib/db";
 import { designedDeckToPptx } from "@/lib/slides/pptx";
+import { stampSlideMotion, type TransitionName } from "@/lib/slides/motion";
+import { applyBrand, parseBrand } from "@/lib/slides/deck-pro";
 import { apiUser, unauthorized } from "@/lib/server/http";
 import { designDeckLocal } from "@/lib/slides/engine/local";
 import { restoreDesignedDeck } from "@/lib/slides/engine/sanitize";
@@ -22,11 +24,15 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
     const meta = jsonParse<{ path?: string; mime?: string }>(asset.metaJson, {});
     return meta.path && meta.mime ? [[asset.id, { path: mediaFilePath(meta.path), mime: meta.mime }]] : [];
   }));
-  const bytes = await designedDeckToPptx({
+  const brand = parseBrand(user.brandJson);
+  const branded = brand ? applyBrand({ ...designed, theme: deck.theme || designed.theme }, brand) : { ...designed, theme: deck.theme || designed.theme };
+  const plain = await designedDeckToPptx({
     title: deck.title,
-    deck: { ...designed, theme: deck.theme || designed.theme },
+    deck: branded,
     mediaFiles,
   });
+  const motion = (designed.motion || "fade") as TransitionName;
+  const bytes = await stampSlideMotion(Buffer.from(plain), designed.slides.map(() => motion));
   return new Response(new Uint8Array(bytes), {
     headers: {
       "Content-Type": "application/vnd.openxmlformats-officedocument.presentationml.presentation",

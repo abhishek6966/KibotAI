@@ -49,7 +49,7 @@ export async function POST(request: Request) {
       try {
         send({ type: "ready", id: run.id });
         const tasks = splitTasks(body.goal, agents.map((agent) => ({ name: agent.name, instructions: agent.instructions })));
-        const budget: AgentRunBudget = { toolCalls: 0, maxToolCalls: 40 };
+        const budget: AgentRunBudget = { toolCalls: 0, maxToolCalls: 150 };
         for (const task of tasks) {
           if (runController.signal.aborted) throw runController.signal.reason;
           const agent = agents.find((item) => item.name === task.agentName);

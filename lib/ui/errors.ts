@@ -5,7 +5,8 @@ export type ErrorCode =
   | "rate_limit"
   | "invalid_key"
   | "provider_down"
-  | "permission_denied";
+  | "permission_denied"
+  | "no_key";
 
 export type ErrorCopy = {
   code: ErrorCode;
@@ -66,6 +67,13 @@ export const ERRORS: Record<ErrorCode, ErrorCopy> = {
     action: "Review permissions",
     log: "kibotai.error permission_denied",
   },
+  no_key: {
+    code: "no_key",
+    title: "No API key is set",
+    body: "Open Settings and add a key for the provider this agent uses.",
+    action: "Open API keys",
+    log: "kibotai.error no_key",
+  },
 };
 
 export function logError(code: ErrorCode, detail?: string) {
@@ -78,6 +86,8 @@ export function errorCodeFromStatus(status: number, message = ""): ErrorCode {
   if (status === 401 || status === 403 || /permission|denied/.test(text)) return "permission_denied";
   if (status === 404) return "not_found";
   if (status === 429 || /rate/.test(text)) return "rate_limit";
+  if (/column .+ does not exist|prisma|invocation/.test(text)) return "server";
+  if (/no api key|needs a chat model|add a provider key/.test(text)) return "no_key";
   if (/key|unauthorized|invalid api/.test(text)) return "invalid_key";
   if (status >= 500 || /unavailable|timeout|provider/.test(text)) return "provider_down";
   if (typeof navigator !== "undefined" && navigator.onLine === false) return "offline";

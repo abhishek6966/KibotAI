@@ -30,6 +30,8 @@ export async function GET() {
       title: item.title,
       href: item.href,
       preview: item.preview,
+      meta: JSON.parse(item.metaJson || "{}") as Record<string, unknown>,
+      createdAt: item.createdAt.toISOString(),
       sample: item.sample,
       activityAt: item.activityAt.toISOString(),
     })),

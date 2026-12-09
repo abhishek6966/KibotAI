@@ -1,96 +1,257 @@
-# KibotAI
+<p align="center">
+  <img src="docs/assets/banner.svg" alt="KibotAI" width="100%" />
+</p>
 
-KibotAI is a multi-model workspace. You bring provider keys. KibotAI detects the provider, stores the key encrypted, lists the real models that key can call, and routes each task with **Northstar**.
+<p align="center">
+  <a href="LICENSE"><img alt="License MIT" src="https://img.shields.io/badge/license-MIT-1c1915" /></a>
+  <img alt="Next.js 15" src="https://img.shields.io/badge/Next.js-15-1c1915" />
+  <img alt="Electron" src="https://img.shields.io/badge/Electron-desktop-1c1915" />
+  <img alt="Prisma" src="https://img.shields.io/badge/Prisma-6-1c1915" />
+  <img alt="Windows" src="https://img.shields.io/badge/Windows-NSIS-1c1915" />
+  <img alt="Tests" src="https://img.shields.io/badge/tests-166%20passing-0f6b4c" />
+</p>
 
-Rename the product in `lib/brand.ts`.
+<h1 align="center">KibotAI</h1>
 
-## Run on Windows
+<p align="center">A local-first workspace for chat, agents, images, and presentations.<br/>You bring the provider keys. Northstar routes each task.</p>
 
-Use Node.js 22. From PowerShell or Command Prompt, in this folder:
+KibotAI runs as a Next.js app and as a Windows desktop app. Keys stay encrypted on the machine. Slides, documents, and websites still draft when no key is connected. Unknown numbers in a deck stay marked `[placeholder]`.
 
-```bat
+## Contents
+
+- [Features](#features)
+- [Gallery](#gallery)
+- [Architecture](#architecture)
+- [Tech stack](#tech-stack)
+- [Download](#download)
+- [Web quick start](#web-quick-start)
+- [Desktop build](#desktop-build)
+- [Render and Neon](#render-and-neon)
+- [API keys](#api-keys)
+- [Project structure](#project-structure)
+- [Testing](#testing)
+- [Roadmap](#roadmap)
+- [Contributing](#contributing)
+- [Security](#security)
+- [FAQ](#faq)
+- [License](#license)
+
+## Features
+
+| | |
+| --- | --- |
+| Chat | One composer. Northstar picks a model from the keys you saved. History stays on this machine. |
+| Agents | A rail of named agents, a wizard, routines, and an approval card before a write or a command. |
+| Images | Prompt, style, and seed. The library keeps versions and collections. |
+| Presentations | Type a topic. Make the deck. Edit on the canvas. Export PowerPoint and PDF. |
+| Desktop | Electron tray app. SQLite under `%APPDATA%\KibotAI`. Boot migrates older databases without dropping rows. |
+| Hosted | The same app on Render with Neon Postgres when `HOSTED=true`. |
+
+## Gallery
+
+<p align="center">
+  <img src="docs/assets/screenshots/login.png" alt="Sign in" width="48%" />
+  <img src="docs/assets/screenshots/dashboard.png" alt="Home" width="48%" />
+</p>
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph clients [Clients]
+    Web[Next.js UI]
+    Desk[Electron shell]
+  end
+  Web --> API[Route handlers]
+  Desk --> API
+  Desk --> Boot[SQLite migrate on boot]
+  API --> NS[Northstar router]
+  NS --> Keys[Encrypted provider keys]
+  NS --> Models[Chat, image, and slide providers]
+  API --> DB[(SQLite or Postgres)]
+  Desk --> Tray[Tray, splash, local owner session]
+```
+
+The desktop process starts a splash, copies a backup when the SQLite file needs new columns, then launches the Next.js server on `127.0.0.1`. Hosted mode uses the same routes with `HOSTED=true` and a Postgres `DATABASE_URL`.
+
+## Tech stack
+
+Next.js 15, React 19, Prisma 6, SQLite locally and Postgres when hosted, Tailwind 4, Vitest, Playwright, Electron and electron-builder for the Windows NSIS installer.
+
+## Download
+
+The Windows installer is about 164 MB, so it is not in git. After a release is published, the file is attached to GitHub Releases.
+
+**Replace `OWNER/REPO` with the GitHub repository before you rely on this link.**
+
+[Download KibotAI Setup 0.1.0](https://github.com/OWNER/REPO/releases/latest/download/KibotAI.Setup.0.1.0.exe)
+
+<details>
+<summary>Unsigned build and SmartScreen</summary>
+
+The installer is not code-signed. Windows SmartScreen may say the app is unrecognized. That is expected until a certificate is attached. Steps to upload the exe are in [docs/RELEASING.md](docs/RELEASING.md).
+
+If you installed over an older KibotAI, the first boot updates `%APPDATA%\KibotAI\kibotai.db` and writes a `kibotai.db.bak-…` copy first. It does not delete your chats.
+
+</details>
+
+## Web quick start
+
+Node.js 22.
+
+```bash
 npm install
 npm run dev
 ```
 
-`npm` runs the same `predev` script on Windows. It writes `.env` if needed, creates `data\kibotai.db`, and seeds the demo user. Open http://127.0.0.1:47231 . Sign in with `maya@kibotai.app` / `kibotai-demo`.
+Open [http://127.0.0.1:47231](http://127.0.0.1:47231). The login screen shows the seeded account (`maya@kibotai.app` / `kibotai-demo` unless `.env` overrides it).
 
-Do not install a second gateway. The app talks to providers from Next.js route handlers.
+`npm run dev` writes `.env` if it is missing, generates the Prisma client, pushes the SQLite schema, and seeds the demo user.
 
-## Run
+<details>
+<summary>Environment variables</summary>
 
-Sign in with the seeded account printed on the login screen (`maya@kibotai.app` / `kibotai-demo` unless you changed `.env`).
-
-```bash
-npm test
-npm run typecheck
-npm run lint
-```
-
-## Environment
+Copy `.env.example` to `.env`. Do not commit `.env`.
 
 | Name | Purpose |
 | --- | --- |
-| `DATABASE_URL` | SQLite file, default `file:../data/kibotai.db`. If `data/vela.db` already exists and `kibotai.db` does not, the first `npm run dev` copies it. |
+| `DATABASE_URL` | SQLite URL. Default `file:../data/kibotai.db`. On Render this is the Neon pooled Postgres URL. |
+| `DIRECT_URL` | Hosted only. Neon direct URL for Prisma migrations. |
 | `AUTH_SECRET` | Signs the session cookie. At least 32 characters. |
-| `ENCRYPTION_SECRET` | AES-256-GCM key for provider secrets. At least 32 characters. |
-| `DEMO_EMAIL` / `DEMO_PASSWORD` | Seeded local account. |
+| `ENCRYPTION_SECRET` | Encrypts provider keys. At least 32 characters. |
+| `DEMO_EMAIL` | Seeded sign-in email. |
+| `DEMO_PASSWORD` | Seeded sign-in password. Must not stay `kibotai-demo` when `HOSTED=true`. |
+| `SEED_DEMO` | Set `true` only if a hosted deploy should seed the demo user. |
+| `HOSTED` | `true` or `1` on Render. Turns off the terminal, desktop helper, and local folders. |
+| `KIBOTAI_DESKTOP` | Set by the Electron shell. Do not set this for the website. |
+| `KIBOTAI_UPDATE_URL` | Optional generic update feed. Unset means the desktop app does not check for updates. |
 
-Keys are encrypted before they are written. API responses only include the provider and the last four characters. They are redacted from error text.
+</details>
 
-## Key detection
+<details>
+<summary>npm scripts</summary>
 
-| Shape | Provider |
+| Script | What it does |
 | --- | --- |
-| `sk-ant-` | Anthropic |
-| `sk-or-` | OpenRouter |
-| `gsk_` | Groq |
-| `xai-` | xAI |
-| `AIza` | Google Gemini |
-| `pplx-` | Perplexity |
-| `r8_` | Replicate |
-| `sk-proj-` | OpenAI |
-| `fal-` or `uuid:secret` | Fal |
-| other `sk-` | Probed against OpenAI, DeepSeek, Together, Mistral, Groq |
+| `npm run dev` | Next.js on port 47231, with SQLite setup. |
+| `npm run build` | Regenerates `desktop/electron/schema.sql` from Prisma, then `next build`. |
+| `npm start` | Production server (`scripts/start.mjs`). |
+| `npm test` | Vitest. Live provider tests stay skipped. |
+| `npm run typecheck` | `tsc --noEmit`. |
+| `npm run desktop:build:win` | Production web build plus the NSIS installer. |
 
-A key is only stored after a live models (or account) call succeeds. Model names in the picker are those returned by the provider. The marketing marquee uses the public OpenRouter catalog and is empty if that catalog cannot be fetched. Chip labels drop the provider prefix and tags such as `(batch)` or `(free)`, and the same cleaned name is shown once.
+Prisma: `npx prisma generate` after install, and `npx prisma db push` for local SQLite. Hosted deploys use `npx prisma migrate deploy` after `scripts/select-db.mjs` switches the datasource to Postgres. The file committed in git stays SQLite.
 
-Provider marks on those chips come from [@lobehub/icons](https://github.com/lobehub/lobe-icons) v6.15.0 (MIT). A provider with no icon in that set uses a neutral letter.
+</details>
 
-## What needs which key
-
-Chat, compare, debate, documents, and agent replies need a chat model. Images need an image model (OpenAI, Gemini, Fal, Together, Replicate). Video needs a video model such as Gemini Veo or OpenAI Sora; otherwise Video Studio explains that. Slides and websites can draft locally with no key, and use a model when one is connected. Web search uses Perplexity or Gemini. Deep research falls back to public web pages.
-
-Connectors, phone calls, and meeting bots are separate from model keys. They stay off until the server has the matching variable (`GOOGLE_CLIENT_ID`, `SLACK_CLIENT_ID`, `GITHUB_CLIENT_ID`, `TWILIO_AUTH_TOKEN`, `MEETING_BOT_KEY`, and the others in `docs/ASSISTANT.md`). Grants are per agent in Settings → Connectors. Email and Slack stay drafts until Send. Agents use the local PC through the Desktop Helper.
-
-## Agent coordination
-
-Agent-panel runs use the configured Northstar model chain for a bounded Supervisor, Planner, Researcher / Analyst-Coder, Verifier-Critic, and Synthesizer workflow. Results and safe tool errors feed back into the loop; the plan, role activity, agent-to-agent handoffs, approvals, and saved trace are shown in the panel. When the user selects collaborators, they work sequentially: each receives the completed handoff, and an exclusive per-agent run lock prevents overlapping assignments from the panel, Team page, or routine worker.
-
-Agents can search bounded excerpts from the signed-in user's saved conversations, agents and memories, projects/files, documents, decks, websites, routines, facts, skills, jobs, library, and team runs. They can create or edit supported workspace content and delete supported records. Changes ask for approval by default; users can pre-approve management actions, while deletion has a separate permission. Ownership is checked again when an approved action executes. Credentials, account security, billing, other users' data, secret files, arbitrary filesystem access, and unrestricted terminal execution are not exposed through these tools.
-
-Runs are capped at 10 minutes, 100,000 measured/estimated tokens, and a shared 40-tool-call budget; individual agent steps also have an action limit. These limits bound usage but are not a per-run dollar-cost guarantee. Routines keep their existing execution path and do not use the full coordinator or workspace approval flow. The Verifier's status is an AI consistency check, not deterministic proof; run resumption and per-step retry UI are not implemented. See [docs/AGENT-INTEGRATION-NOTES.md](./docs/AGENT-INTEGRATION-NOTES.md).
-
-## Architecture
-
-- Next.js App Router route handlers are the gateway. Adapters cover OpenAI-compatible providers, Anthropic, and Gemini.
-- Streams are forwarded as server-sent events without waiting for the full completion. Compare fans out in parallel. A failed model is retried once, then the next saved model for that job is tried.
-- Northstar classifies the prompt and prefers a fast model for short chat. Anthropic requests mark the system prefix for prompt caching. The system prompt stays short; skill packs load only when the wording matches.
-- Every message is stored. After a chat grows, older turns are folded into tiered summaries (recent turns stay verbatim, and a matching older range can be restored). Full text remains searchable.
-- A worker in `instrumentation.ts` runs due agent routines.
-- SQLite via Prisma. Sessions are HTTP-only cookies. Passwords are bcrypt hashes.
-
-## Optional pieces not in this build
-
-MuJoCo’s WebAssembly build is not loaded. A physics simulation would be a separate lazy route, and it was left out so the studios could ship. A Rust streaming sidecar (Topcoat or otherwise) was not added; the TypeScript gateway is the default and the one the app calls.
-
-## Desktop app
-
-Electron packages KibotAI for Windows (NSIS and MSI), macOS (dmg), and Linux (AppImage). The installer starts the Next.js server, stores the database under the user data folder, and keeps agents running from the tray. See `docs/DESKTOP.md`.
+## Desktop build
 
 ```bash
-npm run desktop:dev
-npm run desktop:build:win
+npm install
+npm run build
+cd desktop/electron
+node scripts/icon.mjs
+npx electron-builder --win nsis --x64 --publish never
 ```
 
-Sign in with `maya@kibotai.app` / `kibotai-demo`. Details, signing, and auto-update are in `docs/DESKTOP.md`.
+Output: `desktop/electron/dist/KibotAI Setup 0.1.0.exe` (gitignored). The boot chain (`prepare-data.mjs`, `migrate-sqlite.mjs`, `schema.sql`, and the other shell files) is packed into `resources/app.asar`. `node desktop/electron/scripts/check-boot-pack.mjs --asar desktop/electron/dist/win-unpacked/resources/app.asar` fails if one of those files is missing.
+
+Data lives in `%APPDATA%\KibotAI` on Windows (`~/Library/Application Support/KibotAI` on macOS, `$XDG_DATA_HOME/KibotAI` on Linux). The app signs in the local owner by itself. The login screen is still there for another account, with Remember me.
+
+## Render and Neon
+
+The longer guide is [docs/DEPLOY_RENDER.md](docs/DEPLOY_RENDER.md). Short version:
+
+1. Create a Neon project. Copy the pooled URL (`DATABASE_URL`) and the direct URL (`DIRECT_URL`).
+2. Push this repo somewhere Render can read it. New Blueprint from `render.yaml`.
+3. Set `HOSTED=true`, both Neon URLs, and secrets of at least 32 characters. Do not use the demo password.
+4. Build: `npm install && node scripts/select-db.mjs && npx prisma generate && npx prisma migrate deploy && npx next build`.
+5. Start: `node scripts/start.mjs`. Health check: `GET /api/health`.
+
+## API keys
+
+Settings → API keys. A key is stored only after the provider accepts it. The database holds ciphertext. The UI shows the provider and the last four characters.
+
+Chat, agents, and compare need a chat model. Images need an image model. Slides and websites draft locally with no key. Search uses Perplexity or Gemini when those keys exist.
+
+## Project structure
+
+```
+app/                 Next.js routes, login, studios, settings
+components/          Shell, editors, agent rail, auth
+lib/                 Northstar, providers, slides, agents
+prisma/              SQLite schema in git, Postgres migrations for Render
+desktop/electron/    Electron main process, splash, SQLite boot migrate
+tests/               Vitest
+docs/                Deploy notes, release steps, screenshots
+```
+
+## Testing
+
+```bash
+npm test
+```
+
+The suite does not call provider APIs. `tests/live/providers.live.test.ts` is skipped unless `LIVE_PROVIDERS=1`. Desktop upgrade tests replay older `schema.sql` files and then create a message and open the chat. `tests/desktop-pack.test.ts` fails if a boot import is left out of the electron-builder file list.
+
+## Roadmap
+
+<details>
+<summary>What is next</summary>
+
+- Signed Windows builds so SmartScreen can quiet down.
+- A published update URL, still off until `KIBOTAI_UPDATE_URL` is set.
+- Richer PDF import for compressed text streams.
+- Provider-native image edits. Today’s pixel edits are local.
+
+</details>
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Open an issue or a pull request. Do not commit `.env`, database files, or the installer exe.
+
+## Security
+
+<details>
+<summary>How secrets are handled</summary>
+
+- Provider keys are encrypted with `ENCRYPTION_SECRET` before they are written.
+- Session cookies are httpOnly. Remember me stores a signed account token in an httpOnly cookie, plus the name and email in the browser. Passwords are not stored in that list.
+- The desktop session cookie is not marked Secure, because the shell talks to `http://127.0.0.1`.
+- Report a vulnerability privately to the maintainers. Please do not open a public issue with a key or a session token in it.
+
+</details>
+
+## FAQ
+
+<details>
+<summary>The desktop app used to open my chats, and now it asks me to sign in.</summary>
+
+Install 0.1.0 or later over the old app. Boot signs in the oldest user in `kibotai.db`. A server error does not clear that session. Remember me on the login screen keeps other accounts on this device without saving a password.
+
+</details>
+
+<details>
+<summary>Where is the database, and what is the .bak file?</summary>
+
+Windows: `%APPDATA%\KibotAI\kibotai.db`. Before a schema upgrade the app copies that file to `kibotai.db.bak-<timestamp>` in the same folder. Logs are `%APPDATA%\KibotAI\logs\crash.log`. The splash has Open logs if startup fails.
+
+</details>
+
+<details>
+<summary>SmartScreen blocked the installer.</summary>
+
+The build is unsigned. Use More info → Run anyway only if you trust the file you downloaded from this repo’s Releases page. See [docs/RELEASING.md](docs/RELEASING.md).
+
+</details>
+
+<details>
+<summary>Make the deck did not call a model.</summary>
+
+With no chat key, the deck is still written locally and unknown figures stay `[placeholder]`. Add a key in Settings to turn on research and, with an image key, generated art. SVG artwork is the fallback.
+
+</details>
+
+## License
+
+[MIT](LICENSE). Copyright 2026 Abhishek Mishra.

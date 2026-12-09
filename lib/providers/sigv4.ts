@@ -13,6 +13,7 @@ export function signAws(input: {
   method: string;
   url: string;
   body?: string;
+  payloadHash?: string;
   region: string;
   service: string;
   accessKeyId: string;
@@ -24,7 +25,7 @@ export function signAws(input: {
   const day = amzDate.slice(0, 8);
   const parsed = new URL(input.url);
   const body = input.body ?? "";
-  const payloadHash = sha256(body);
+  const payloadHash = input.payloadHash || sha256(body);
   const headers: Record<string, string> = {
     host: parsed.host,
     "x-amz-content-sha256": payloadHash,

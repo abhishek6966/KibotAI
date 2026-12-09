@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowDown, ChevronDown, PanelRight, Plus, Settings, Square, X } from "lucide-react";
+import { ArrowDown, ChevronDown, PanelRight, Phone, Plus, Settings, Square, X } from "lucide-react";
+import { VoiceCall } from "@/components/agents/voice-call";
 import { Mascot } from "@/components/mascot/mascot";
 import { defaultMascot, type MascotConfig } from "@/lib/mascot";
 import { Card, Composer, ComposerField } from "@/components/ui/bits";
@@ -16,6 +17,7 @@ import { readEventStream } from "@/lib/client";
 import { explainSendFailure, type SendFailure } from "@/lib/agents/send-error";
 import { SendFailureCard } from "@/components/chat/send-failure-card";
 import { activityWord, blankThread, mergeTurnsById, reactInThread, restoreThread, setPaused, threadCacheKey, threadFor, withThread, type AgentRunTrace, type AgentTeamMessage, type AgentThread, type DockTurn, type ThreadMap } from "@/lib/agents/dock-state";
+import { AGENT_TEMPLATES } from "@/lib/agents/templates";
 
 type Agent = { id: string; name: string; mascot?: MascotConfig };
 type TeamSelection = { mode: "auto" | "selected"; ids: string[] };
@@ -41,6 +43,7 @@ export function AgentDock() {
   const [reply, setReply] = useState<{ id: string; quote: string; prefix: "Replying to" | "Asking about" } | null>(null);
   const [selectionAsk, setSelectionAsk] = useState<{ id: string; text: string; x: number; y: number } | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
+  const [calling, setCalling] = useState(false);
   const [unread, setUnread] = useState<Record<string, number>>({});
   const [teamSelections, setTeamSelections] = useState<Record<string, TeamSelection>>({});
   const aborts = useRef<Record<string, AbortController>>({});
@@ -357,11 +360,30 @@ export function AgentDock() {
 
   function stopAgent(agentId: string) {
     aborts.current[agentId]?.abort();
+    void fetch(`/api/agents/${agentId}/jobs`, { method: "POST" });
     setThreads((currentThreads) => setPaused(currentThreads, agentId, true));
   }
 
   return (
-    <div className={`relative flex h-full shrink-0 ${panel ? "md:w-[424px]" : "w-16"}`}>
+    <div className={`relative flex h-full shrink-0 ${panel ? "md:w-[436px]" : "w-[4.75rem]"}`}>
+      {panel && !current ? (
+        <section className="absolute bottom-0 right-16 top-0 z-30 flex w-[min(360px,calc(100vw-4rem))] flex-col border-l border-line bg-surface px-5 py-8 shadow-[var(--shadow-pop)]">
+          <Mascot config={defaultMascot(1)} size={88} state="idle" label="No agents yet" />
+          <h2 className="mt-4 text-lg font-medium">No agents yet</h2>
+          <p className="mt-1 text-sm text-muted">Create one and it will stay in this rail.</p>
+          <Button asChild className="mt-4 w-fit"><Link href="/agents/new">Create your first agent</Link></Button>
+          <ul className="mt-6 space-y-2">
+            {AGENT_TEMPLATES.slice(0, 4).map((template) => (
+              <li key={template.key}>
+                <Link href={`/agents/new?template=${template.key}`} className="block rounded-2xl border border-line px-3 py-2 hover:bg-sidebar">
+                  <span className="block text-sm font-medium">{template.name}</span>
+                  <span className="block text-xs text-muted">{template.description}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
       {panel && current && active ? (
         <section className="absolute bottom-0 right-16 top-0 z-30 flex w-[min(360px,calc(100vw-4rem))] flex-col border-l border-line bg-surface shadow-[var(--shadow-pop)]">
           <header className="flex items-center gap-3 border-b border-line px-3 py-3">
@@ -373,6 +395,7 @@ export function AgentDock() {
               <p className="truncate text-sm font-medium">{current.name}</p>
               <p className="truncate text-xs text-muted">{thread.paused ? "Paused" : thread.activity || (thread.status === "working" ? "Working" : thread.status === "error" ? "Error" : thread.status === "done" ? "Done" : "Ready")}</p>
             </div>
+            <Button size="sm" variant="secondary" aria-label={`Call ${current.name}`} onClick={() => setCalling(true)}><Phone className="h-4 w-4" /></Button>
             {thread.paused ? (
               <Button size="sm" variant="secondary" onClick={() => setThreads((currentThreads) => setPaused(currentThreads, active, false))}>Continue</Button>
             ) : (
@@ -547,7 +570,8 @@ export function AgentDock() {
           {selectionAsk ? <SelectionMenu x={selectionAsk.x} y={selectionAsk.y} onAsk={() => { setReply({ id: selectionAsk.id, quote: selectionAsk.text, prefix: "Asking about" }); setSelectionAsk(null); }} onReply={() => { setReply({ id: selectionAsk.id, quote: selectionAsk.text, prefix: "Replying to" }); setSelectionAsk(null); }} /> : null}
         </section>
       ) : null}
-      <aside className="ml-auto flex h-full w-16 flex-col items-center border-l border-line bg-sidebar py-3">
+      {calling && current ? <VoiceCall agentId={current.id} name={current.name} mascot={current.mascot ?? defaultMascot(1)} onClose={() => setCalling(false)} onTranscript={(role, text) => setThreads((currentThreads) => withThread(currentThreads, current.id, (item) => ({ ...item, turns: [...item.turns, { id: `voice-${role}-${Date.now()}`, role: role === "user" ? "user" : "assistant", content: text }] })))} /> : null}
+      <aside className="ml-auto flex h-full w-[4.75rem] shrink-0 flex-col items-center border-l border-line bg-sidebar px-1.5 py-3">
         <Tip>
           <TipTrigger asChild>
             <Button size="icon" variant="ghost" aria-label={panel ? "Close agent panel" : "Expand agent panel"} onClick={() => setPanel((value) => {
@@ -559,18 +583,22 @@ export function AgentDock() {
           </TipTrigger>
           <TipContent>{panel ? "Collapse" : "Expand"}</TipContent>
         </Tip>
-        <ul className="mt-2 flex flex-1 flex-col items-center gap-2 overflow-auto">
+        <ul className="mt-2 flex w-full flex-1 flex-col items-center gap-1 overflow-x-hidden overflow-y-auto px-1 py-1">
           {agents.map((agent) => {
             const agentThread = threadFor(threads, agent.id);
+            const selected = active === agent.id && panel;
+            const status = agentThread.paused ? "waiting" : agentThread.status;
+            const ring = status === "error" ? "border-danger" : status === "working" ? "border-amber" : selected ? "border-ink" : "border-transparent";
+            const dot = status === "error" ? "bg-danger" : status === "working" || status === "waiting" ? "bg-amber" : "bg-emerald";
             return (
-              <li key={agent.id}>
+              <li key={agent.id} className="p-1">
                 <Tip>
                   <TipTrigger asChild>
-                    <button type="button" aria-label={agent.name} className="relative rounded-full p-0.5 transition-colors hover:bg-black/5" onClick={() => openAgent(agent.id)}>
-                      <Mascot config={agent.mascot ?? defaultMascot(1)} size={36} state={agentThread.paused ? "sleeping" : "idle"} label="" />
-                      {active === agent.id && panel ? <span className="absolute -left-2 top-1/2 h-5 w-1 -translate-y-1/2 rounded-full bg-ink" aria-hidden /> : null}
-                      <span className={`absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full ring-2 ring-sidebar ${agentThread.paused ? "bg-amber" : "bg-emerald"}`} />
-                      {unread[agent.id] ? <span className="absolute -left-1 -top-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[10px] text-white">{unread[agent.id]}</span> : null}
+                    <button type="button" aria-label={agent.name} aria-pressed={selected} className="group relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full outline-none" onClick={() => openAgent(agent.id)}>
+                      <span aria-hidden className={`pointer-events-none absolute inset-0 rounded-full border-2 ${ring} ${selected ? "" : "group-hover:border-ink/40"} group-focus-visible:border-[3px] group-focus-visible:border-emerald`} />
+                      <Mascot config={agent.mascot ?? defaultMascot(1)} size={36} state={agentThread.paused ? "sleeping" : agentThread.status === "working" ? "working" : agentThread.status === "error" ? "error" : agentThread.status === "done" ? "success" : "idle"} label="" />
+                      <span className={`absolute bottom-1 right-1 h-2.5 w-2.5 rounded-full ring-2 ring-sidebar ${dot}`} />
+                      {unread[agent.id] ? <span className="absolute left-0.5 top-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[10px] text-white ring-2 ring-sidebar">{unread[agent.id]}</span> : null}
                     </button>
                   </TipTrigger>
                   <TipContent>{agent.name}{agentThread.paused ? " · Paused" : ""}</TipContent>

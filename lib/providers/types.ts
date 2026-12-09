@@ -35,6 +35,7 @@ export const PROVIDER_IDS = [
   "stability",
   "bfl",
   "ideogram",
+  "recraft",
   "leonardo",
   "runway",
   "luma",

@@ -5,7 +5,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 import { focusRing, motion } from "@/components/ui/styles";
 
-const buttonVariants = cva(
+export const buttonVariants = cva(
   `inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full text-sm font-medium disabled:pointer-events-none disabled:opacity-40 ${focusRing} ${motion}`,
   {
     variants: {

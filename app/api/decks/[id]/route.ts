@@ -7,6 +7,7 @@ import type { SlideOutline } from "@/lib/slides/outline";
 import { designDeckLocal } from "@/lib/slides/engine/local";
 import { sanitizeDesignedDeck } from "@/lib/slides/engine/sanitize";
 import { themeIdFromName } from "@/lib/slides/engine/themes";
+import { parseContentPlan } from "@/lib/slides/content-plan";
 
 const schema = z.object({
   outline: z.array(z.object({ id: z.string(), title: z.string().min(1).max(200), bullets: z.array(z.string().max(800)).max(12), notes: z.string().max(4000).optional() }).passthrough()).min(1).max(20).optional(),
@@ -14,6 +15,7 @@ const schema = z.object({
   theme: z.string().max(40).optional(),
   size: z.string().max(40).optional(),
   designed: z.unknown().optional(),
+  plan: z.unknown().optional(),
 });
 
 export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
@@ -47,6 +49,13 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
       outlineJson = JSON.stringify(designed);
       count = designed.slides.length;
     }
+    let planJson = deck.planJson;
+    if (body.plan !== undefined) {
+      const plan = parseContentPlan(body.plan);
+      if (!plan) return NextResponse.json({ error: "The content plan needs a title and at least three slides with three bullets each." }, { status: 400 });
+      planJson = JSON.stringify(plan);
+      count = plan.slides.length;
+    }
     const updated = await prisma.deck.update({
       where: { id },
       data: {
@@ -54,6 +63,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
         theme: body.theme ?? deck.theme,
         size: body.size ?? deck.size,
         outlineJson,
+        planJson,
         count,
         activityAt: new Date(),
       },

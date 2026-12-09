@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="420" viewBox="0 0 1200 420" role="img" aria-label="KibotAI">
+  <title>KibotAI</title>
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f7f4ee"/>
+      <stop offset="1" stop-color="#e7f3ec"/>
+    </linearGradient>
+    <style>
+      .bob { animation: bob 3.2s ease-in-out infinite; }
+      @keyframes bob { 50% { transform: translateY(-8px); } }
+    </style>
+  </defs>
+  <rect width="1200" height="420" fill="url(#sky)"/>
+  <g class="bob">
+    <ellipse cx="210" cy="210" rx="92" ry="78" fill="#1c1915">
+      <animate attributeName="cy" values="210;202;210" dur="3.2s" repeatCount="indefinite"/>
+    </ellipse>
+    <ellipse cx="176" cy="200" rx="22" ry="18" fill="#f7f4ee">
+      <animate attributeName="ry" values="18;2;18" dur="3.6s" repeatCount="indefinite"/>
+    </ellipse>
+    <ellipse cx="244" cy="200" rx="22" ry="18" fill="#f7f4ee">
+      <animate attributeName="ry" values="18;2;18" dur="3.6s" repeatCount="indefinite"/>
+    </ellipse>
+    <circle cx="176" cy="202" r="6" fill="#0f6b4c"/>
+    <circle cx="244" cy="202" r="6" fill="#0f6b4c"/>
+  </g>
+  <text x="360" y="190" fill="#1c1915" font-family="Georgia, serif" font-size="84" font-weight="700">KibotAI</text>
+  <text x="364" y="246" fill="#5c564c" font-family="Segoe UI, sans-serif" font-size="26">One workspace. Your keys. The right model.</text>
+  <g fill="#0f6b4c">
+    <circle cx="372" cy="300" r="6">
+      <animate attributeName="opacity" values="0.3;1;0.3" dur="1.8s" repeatCount="indefinite"/>
+    </circle>
+    <circle cx="396" cy="300" r="6">
+      <animate attributeName="opacity" values="0.3;1;0.3" dur="1.8s" begin="0.3s" repeatCount="indefinite"/>
+    </circle>
+    <circle cx="420" cy="300" r="6">
+      <animate attributeName="opacity" values="0.3;1;0.3" dur="1.8s" begin="0.6s" repeatCount="indefinite"/>
+    </circle>
+  </g>
+</svg>

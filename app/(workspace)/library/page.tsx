@@ -8,8 +8,13 @@ export default async function LibraryPage() {
   const items = await prisma.libraryItem.findMany({ where: { userId: user.id }, orderBy: { activityAt: "desc" } });
   return (
     <div className="mx-auto max-w-5xl px-4 py-8">
-      <h1 className="text-3xl font-medium">Library</h1>
-      <p className="text-muted">Everything this workspace has made.</p>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-3xl font-medium">Library</h1>
+          <p className="text-muted">Everything this workspace has made.</p>
+        </div>
+        <Link href="/library/images" className="text-sm underline">Compare images</Link>
+      </div>
       {items.length === 0 ? <p className="mt-8 text-sm text-muted">Nothing saved yet. A deck, site, image, or document will show up here.</p> : null}
       <div className="mt-6 grid grid-cols-2 gap-3 md:grid-cols-4">
         {items.map((item) => (

@@ -30,7 +30,7 @@ function CardBody({ card, cards, onChange }: { card: FeedCard; cards: FeedCard[]
       <ol className="space-y-1 text-sm">
         {card.items.map((item) => (
           <li key={item.label} className="flex items-center gap-2">
-            <span className={`h-2 w-2 rounded-full ${item.state === "done" ? "bg-emerald" : item.state === "active" ? "bg-amber" : "bg-line"}`} aria-hidden />
+            <span className={`h-2 w-2 rounded-full ${item.state === "done" ? "bg-emerald" : item.state === "error" ? "bg-danger" : item.state === "active" ? "bg-amber" : "bg-line"}`} aria-hidden />
             <span className={item.state === "waiting" ? "text-muted" : "text-ink"}>{item.label}</span>
             <span className="sr-only">{item.state}</span>
           </li>

@@ -8,8 +8,13 @@ import { generateSite, questionsFor } from "../lib/sites/generate";
 const prisma = new PrismaClient();
 
 async function main() {
+  const hosted = process.env.HOSTED === "true" || process.env.HOSTED === "1";
   const email = process.env.DEMO_EMAIL || "maya@kibotai.app";
   const password = process.env.DEMO_PASSWORD || "kibotai-demo";
+  if (hosted && (process.env.SEED_DEMO !== "true" || password === "kibotai-demo")) {
+    console.log("Skipping demo seed on a hosted deploy.");
+    return;
+  }
   const legacy = await prisma.user.findUnique({ where: { email: "maya@vela.app" } });
   if (legacy && email !== legacy.email) {
     const taken = await prisma.user.findUnique({ where: { email } });

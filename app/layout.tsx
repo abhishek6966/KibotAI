@@ -15,10 +15,14 @@ export const metadata: Metadata = {
   description,
   applicationName: brand.name,
   icons: {
-    icon: "/brand-animated.svg",
-    shortcut: "/brand-animated.svg",
-    apple: "/favicon.png",
+    icon: [
+      { url: "/favicon.ico" },
+      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icon-512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: "/apple-touch-icon.png",
   },
+  manifest: "/manifest.webmanifest",
   openGraph: { title: brand.name, description, siteName: brand.name, type: "website" },
   twitter: { card: "summary", title: brand.name, description },
 };
