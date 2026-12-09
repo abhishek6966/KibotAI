@@ -1,0 +1,27 @@
+# Render free web service. Postgres lives on Neon. See docs/DEPLOY_RENDER.md.
+services:
+  - type: web
+    name: kibotai
+    runtime: node
+    plan: free
+    region: oregon
+    buildCommand: npm install && node scripts/select-db.mjs && npx prisma generate && npx prisma migrate deploy && npx next build
+    startCommand: node scripts/start.mjs
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: HOSTED
+        value: "true"
+      - key: NODE_ENV
+        value: production
+      - key: SIGNUP_ENABLED
+        value: "false"
+      - key: DATABASE_URL
+        sync: false
+      - key: DIRECT_URL
+        sync: false
+      - key: AUTH_SECRET
+        generateValue: true
+      - key: ENCRYPTION_SECRET
+        generateValue: true
