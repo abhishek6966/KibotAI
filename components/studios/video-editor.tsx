@@ -83,7 +83,12 @@ export function VideoEditor({ title, src, model, seconds }: { title: string; src
         </aside>
         <div className="relative flex items-center justify-center bg-black/90 p-6">
           <div className={ratio === "9:16" ? "w-64" : "w-full max-w-3xl"}>
-            {src ? <video ref={video} src={src} controls className="w-full rounded-xl" style={{ filter: `saturate(${grade}) contrast(${grade})` }} onTimeUpdate={(event) => { const node = event.currentTarget; const span = Math.max(0.1, (end - start) || node.duration || 1); const t = Math.min(1, Math.max(0, (node.currentTime - start) / span)); node.playbackRate = speed + (ramp - speed) * t; }} /> : <p className="text-white">No rendered file yet.</p>}
+            {src ? (
+              <>
+                <video ref={video} src={src} controls className="w-full rounded-xl" style={{ filter: `saturate(${grade}) contrast(${grade})` }} onTimeUpdate={(event) => { const node = event.currentTarget; const span = Math.max(0.1, (end - start) || node.duration || 1); const t = Math.min(1, Math.max(0, (node.currentTime - start) / span)); node.playbackRate = speed + (ramp - speed) * t; }} />
+                <a href={src} download="kibotai.mp4" className="mt-3 inline-flex h-10 items-center rounded-full bg-white px-4 text-sm text-ink">Download MP4</a>
+              </>
+            ) : <p className="text-white">No rendered file yet. Generate a clip in Video Studio first. If every provider failed, add an NVIDIA NIM key for Cosmos, a Gemini key with Veo, or a Hugging Face token.</p>}
             {caption ? <p className="pointer-events-none absolute bottom-10 left-0 right-0 text-center text-lg text-white">{caption}</p> : null}
           </div>
         </div>

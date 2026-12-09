@@ -34,6 +34,8 @@ export const PROVIDERS: Record<ProviderId, ProviderSpec> = {
     fallbackModels: [
       { id: "gemini-2.5-flash-image", name: "Gemini 2.5 Flash Image", typeHint: "image" },
       { id: "gemini-2.0-flash-preview-image-generation", name: "Gemini 2.0 Flash Preview Image Generation", typeHint: "image" },
+      { id: "veo-3.0-generate-preview", name: "Veo 3", typeHint: "video" },
+      { id: "veo-2.0-generate-001", name: "Veo 2", typeHint: "video" },
     ],
   },
   groq: {

@@ -41,7 +41,48 @@ export function questionsFor(brief: string): SiteQuestion[] {
     { id: "goal", prompt: "What should the first screen do?", options: ["Explain the offer", "Collect emails", "Show the work", "Sell something"] },
     { id: "tone", prompt: "How should the page feel?", options: ["Quiet and editorial", "Bright and direct", "Technical", "Warm and playful"] },
     { id: "pages", prompt: "Which pages should we include?", options: ["Home only", "Home + About", "Home, About, Contact", "Home, Work, About, Contact"] },
+    { id: "kind", prompt: "Static pages or a dynamic app?", options: ["Static", "Dynamic — forms", "Dynamic — booking", "Next.js app"] },
+    { id: "industry", prompt: "What is the industry?", options: ["Retail", "Health", "Hospitality", "Software", "Studio"] },
+    { id: "brand", prompt: "Brand colours?", options: ["Warm linen", "Ink and emerald", "Dark restaurant", "Clinic teal"] },
   ];
+}
+
+export function inferAnswers(brief: string): Record<string, string> {
+  const text = brief.toLowerCase();
+  return {
+    audience: /investor/.test(text) ? "Investors" : "Customers",
+    goal: /shop|sell|price/.test(text) ? "Sell something" : /portfolio|work/.test(text) ? "Show the work" : "Explain the offer",
+    tone: /playful|warm/.test(text) ? "Warm and playful" : /tech|saas/.test(text) ? "Technical" : "Quiet and editorial",
+    pages: "Home, About, Contact",
+    kind: /book|auth|cms|shop/.test(text) ? "Dynamic — forms" : "Static",
+    industry: industryFor(brief),
+    brand: "Warm linen",
+  };
+}
+
+export function architectureMarkdown(name: string, answers: Record<string, string>) {
+  const pages = answers.pages || "Home, About, Contact";
+  return `# Architecture · ${name}
+
+## Sitemap
+- ${pages}
+
+## Workflow
+1. Visitor lands on Home.
+2. Proof and offer sit above the fold.
+3. Contact captures a note in the browser until an endpoint is connected.
+
+## Data flow
+\`\`\`mermaid
+flowchart LR
+  visitor[Visitor] --> pages[Static pages]
+  pages --> form[Contact form]
+  form --> local[Browser only]
+\`\`\`
+
+## Components
+Header, hero, proof cards, contact form, footer.
+`;
 }
 
 export function industryFor(brief: string, tone = "") {
@@ -167,7 +208,27 @@ document.querySelectorAll("form[data-contact]").forEach((form)=>{form.addEventLi
     "contact.html",
     `<h1>Write to ${escapeHtml(name)}</h1><p class="lede">Tell us what you need. This form stays in your browser — nothing is sent to a server yet.</p><form data-contact><label>Name<input name="name" required autocomplete="name"/></label><label>Email<input name="email" type="email" required autocomplete="email"/></label><label>Note<textarea name="note" rows="4" required></textarea></label><button type="submit">Send</button><p data-thanks hidden>Saved on this page. Connect a form endpoint when you are ready to receive it.</p></form>`,
   );
-  const files: SiteFiles = { "styles.css": css, "app.js": js };
+  const motionCss = `
+.reveal{opacity:0;transform:translateY(16px);animation:rise .7s ease forwards}
+@keyframes rise{to{opacity:1;transform:none}}
+.hero-slider{display:grid;gap:12px}
+.cta:hover{transform:translateY(-1px)}
+@media (prefers-reduced-motion:reduce){.reveal{animation:none;opacity:1;transform:none}}
+`;
+  const inspectJs = `document.addEventListener("click",(event)=>{const el=event.target;if(!(el instanceof Element)||!window.parent)return;const selector=el.tagName.toLowerCase()+(el.id?"#"+el.id:"")+(el.className&&typeof el.className==="string"?"."+el.className.trim().split(/\\s+/).slice(0,2).join("."):"");window.parent.postMessage({type:"kibotai-pick",selector,text:(el.textContent||"").slice(0,80)},"*");});`;
+  const files: SiteFiles = {
+    "styles.css": css + motionCss,
+    "app.js": js,
+    "inspect.js": inspectJs,
+    "brief.md": `# ${name}\n\n${brief}\n\nAudience: ${audience}\nTone: ${input.answers.tone || "Quiet and editorial"}\nKind: ${input.answers.kind || "Static"}\n`,
+    "architecture.md": architectureMarkdown(name, input.answers),
+    "README.md": `# ${name}\n\nStatic site. Open index.html, or upload the folder to Netlify, Vercel, or GitHub Pages.\n`,
+    "DEPLOY.md": `# Deploy\n\nStatic: drag this folder to Netlify Drop, or \`npx vercel\`, or GitHub Pages.\nDynamic: if package.json is present, deploy the Node server on Render.\n`,
+  };
+  if (/dynamic|next|booking|auth|cms/i.test(input.answers.kind || "")) {
+    files["package.json"] = JSON.stringify({ name: name.toLowerCase().replace(/\s+/g, "-"), private: true, scripts: { start: "node server.mjs" }, type: "module" }, null, 2);
+    files["server.mjs"] = `import http from "node:http";\nimport { readFile } from "node:fs/promises";\nconst server = http.createServer(async (req, res) => {\n  if (req.method === "POST" && req.url === "/contact") { let body=""; for await (const c of req) body += c; res.writeHead(200, {"Content-Type":"application/json"}); res.end(JSON.stringify({ ok:true, received: body.length })); return; }\n  const file = req.url === "/" ? "index.html" : req.url.slice(1);\n  try { const data = await readFile(file); res.writeHead(200); res.end(data); } catch { res.writeHead(404); res.end("Not found"); }\n});\nserver.listen(process.env.PORT || 3000);\n`;
+  }
   if (fileList.includes("index.html")) files["index.html"] = index;
   if (fileList.includes("about.html")) files["about.html"] = about;
   if (fileList.includes("work.html")) files["work.html"] = work;

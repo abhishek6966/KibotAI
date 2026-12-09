@@ -11,10 +11,14 @@ const TYPES: Record<string, string> = {
 
 export async function siteResponse(files: Record<string, string>, pathParts: string[] | undefined, publishedHit?: () => Promise<void>) {
   const requested = pathParts?.join("/") || "index.html";
-  const file = files[requested] ?? (requested.endsWith("/") ? files[`${requested}index.html`] : undefined);
+  let file = files[requested] ?? (requested.endsWith("/") ? files[`${requested}index.html`] : undefined);
+  if (file === undefined && (requested === "" || requested === "/")) file = files["index.html"];
   if (file === undefined) return new Response("Not found", { status: 404 });
   if (publishedHit && requested === "index.html") await publishedHit();
   const ext = requested.split(".").pop() ?? "html";
+  if ((ext === "html" || requested === "index.html") && files["inspect.js"] && !file.includes("inspect.js")) {
+    file = file.includes("</body>") ? file.replace("</body>", `<script src="inspect.js"></script></body>`) : `${file}<script src="inspect.js"></script>`;
+  }
   return new Response(file, {
     headers: {
       "Content-Type": TYPES[ext] ?? "text/plain; charset=utf-8",

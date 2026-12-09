@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { SkillChips, skillPrefHeader } from "@/components/skills/chips";
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,10 @@ export default function DocumentsPage() {
   const [prompt, setPrompt] = useState("");
   const [error, setError] = useState("");
   const [skills, setSkills] = useState<{ id: string; title: string }[]>([]);
+  const [docs, setDocs] = useState<{ id: string; title: string; href: string }[]>([]);
+  useEffect(() => {
+    void fetch("/api/documents").then((response) => response.json()).then((body) => setDocs(body.items || [])).catch(() => setDocs([]));
+  }, []);
   return (
     <div className="pb-10">
       <StudioHero scene="docs" title="What do you need written?" subtitle="A memo, a brief, a one-pager. Draft it here, then export Word or PDF.">
@@ -30,6 +34,13 @@ export default function DocumentsPage() {
       </div>
       <div className="mx-auto max-w-3xl px-4"><SkillChips skills={skills} /></div>
       {error ? <p className="mt-3 text-center text-sm text-danger">{error}</p> : null}
+      {docs.length ? (
+        <ul className="mx-auto mt-8 max-w-3xl space-y-2 px-4">
+          {docs.map((doc) => (
+            <li key={doc.id}><a className="block rounded-2xl border border-line bg-surface px-4 py-3" href={doc.href}>{doc.title}</a></li>
+          ))}
+        </ul>
+      ) : null}
     </div>
   );
 }

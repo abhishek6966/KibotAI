@@ -26,9 +26,11 @@ export const EXTRA_PROVIDERS: Record<
   huggingface: chat("huggingface", "Hugging Face", "https://router.huggingface.co/v1", "https://huggingface.co/settings/tokens"),
   nvidia: chat("nvidia", "NVIDIA NIM", "https://integrate.api.nvidia.com/v1", "https://build.nvidia.com/settings/api-keys", {
     fallbackModels: [
+      { id: "black-forest-labs/flux.1-dev", name: "FLUX.1 Dev", typeHint: "image" },
       { id: "black-forest-labs/flux.1-schnell", name: "FLUX.1 Schnell", typeHint: "image" },
       { id: "stabilityai/stable-diffusion-xl", name: "Stable Diffusion XL", typeHint: "image" },
       { id: "stabilityai/stable-diffusion-3-medium", name: "Stable Diffusion 3 Medium", typeHint: "image" },
+      { id: "nvidia/cosmos3-nano", name: "Cosmos 3 Nano", typeHint: "video" },
     ],
   }),
   cohere: chat("cohere", "Cohere", "https://api.cohere.ai/compatibility/v1", "https://dashboard.cohere.com/api-keys"),

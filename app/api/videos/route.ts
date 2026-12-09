@@ -1,10 +1,9 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { bestModel } from "@/lib/providers/assign";
-import { generateVideo } from "@/lib/providers/video";
+import { generateVideoChain, videoNeededKeys } from "@/lib/providers/video-chain";
 import { apiUser, fail, unauthorized } from "@/lib/server/http";
-import { extForMime, loadKeys, loadModels, modelByRef, recordUsage, saveMedia } from "@/lib/server/store";
+import { extForMime, loadKeys, modelByRef, recordUsage, saveMedia } from "@/lib/server/store";
 import { uid, videoTokenEstimate } from "@/lib/utils";
 import { auditSkills, skillsForRequest } from "@/lib/skills/apply";
 
@@ -17,27 +16,34 @@ const schema = z.object({
   audio: z.boolean().optional(),
 });
 
+export async function GET() {
+  const user = await apiUser();
+  if (!user) return unauthorized();
+  const keys = await loadKeys(user.id);
+  const needed = videoNeededKeys(keys);
+  return NextResponse.json({
+    ready: needed.have.length > 0,
+    providers: needed.have.map((item) => item.provider),
+    missing: needed.missing,
+  });
+}
+
 export async function POST(request: Request) {
   const user = await apiUser();
   if (!user) return unauthorized();
   try {
     const body = schema.parse(await request.json());
-    const models = await loadModels(user.id);
-    const model = body.modelRef && body.modelRef !== "auto" ? await modelByRef(user.id, body.modelRef) : bestModel(models, "video");
-    if (!model || !model.capabilities.includes("video")) {
-      return NextResponse.json({ error: "Add a key that supports video, such as Google Gemini with Veo or OpenAI with Sora.", code: "no_video_model" }, { status: 400 });
-    }
     const keys = await loadKeys(user.id);
-    const key = keys.get(model.provider);
-    if (!key) return NextResponse.json({ error: "The video model’s key is missing.", code: "no_video_model" }, { status: 400 });
-    const file = await generateVideo({
-      provider: model.provider,
-      modelId: model.modelId,
-      key,
+    const selected = body.modelRef && body.modelRef !== "auto" ? await modelByRef(user.id, body.modelRef) : null;
+    const preferred = selected ? { provider: selected.provider, modelId: selected.modelId } : null;
+    const file = await generateVideoChain({
       prompt: body.prompt,
       seconds: body.seconds ?? 5,
       ratio: body.ratio,
-      quality: body.quality,
+      quality: body.quality ?? "720P",
+      preferred,
+      keys,
+      signal: request.signal,
     });
     const id = uid();
     const relative = await saveMedia(user.id, id, extForMime(file.mime), file.bytes);
@@ -49,14 +55,22 @@ export async function POST(request: Request) {
         href: `/videos/${id}`,
         preview: `/api/media/${id}`,
         refId: id,
-        metaJson: JSON.stringify({ path: relative, mime: file.mime, model: model.displayName, seconds: body.seconds ?? 5, ratio: body.ratio ?? "16:9", quality: body.quality ?? "480P" }),
+        metaJson: JSON.stringify({
+          path: relative,
+          mime: file.mime,
+          model: file.modelId,
+          provider: file.provider,
+          seconds: body.seconds ?? 5,
+          ratio: body.ratio ?? "16:9",
+          quality: body.quality ?? "720P",
+        }),
       },
     });
-    const tokens = videoTokenEstimate(body.seconds ?? 5, body.quality ?? "480P", body.audio !== false);
-    await recordUsage({ userId: user.id, provider: model.provider, modelId: model.modelId, useCase: "video", promptTokens: tokens, completionTokens: 0 });
+    const tokens = videoTokenEstimate(body.seconds ?? 5, body.quality ?? "720P", body.audio !== false);
+    await recordUsage({ userId: user.id, provider: file.provider, modelId: file.modelId, useCase: "video", promptTokens: tokens, completionTokens: 0 });
     const routed = skillsForRequest(request, "video", body.prompt);
     void auditSkills(user.id, "video", routed.skills.map((skill) => skill.id));
-    return NextResponse.json({ id: item.id, preview: item.preview, href: item.href, model: model.displayName, tokens, skills: routed.chips });
+    return NextResponse.json({ id: item.id, preview: item.preview, href: item.href, model: file.modelId, provider: file.provider, tokens, skills: routed.chips });
   } catch (error) {
     return fail(error);
   }

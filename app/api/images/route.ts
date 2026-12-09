@@ -63,9 +63,9 @@ export async function POST(request: Request) {
             kind: "image",
             title: body.prompt.slice(0, 80),
             href: `/images/${id}`,
-            preview: `/api/media/${id}`,
+            preview: `/api/media/${id}?inline=1`,
             refId: id,
-            metaJson: JSON.stringify({ path: relative, mime: file.mime, model: file.modelId, ratio: body.ratio ?? "1:1", provider: file.provider }),
+            metaJson: JSON.stringify({ path: relative, mime: file.mime, model: file.modelId, ratio: body.ratio ?? "1:1", provider: file.provider, prompt: body.prompt, seed: body.seed }),
           },
         });
         made.push({ id: item.id, title: item.title, preview: item.preview, href: item.href, model: file.modelId, ratio: body.ratio ?? "1:1", provider: file.provider });

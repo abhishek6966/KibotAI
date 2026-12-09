@@ -9,6 +9,15 @@ import { auditSkills, skillsForRequest } from "@/lib/skills/apply";
 
 const schema = z.object({ prompt: z.string().trim().min(1).max(8000) });
 
+export async function GET() {
+  const user = await apiUser();
+  if (!user) return unauthorized();
+  const items = await prisma.document.findMany({ where: { userId: user.id }, orderBy: { activityAt: "desc" }, take: 40 });
+  return NextResponse.json({
+    items: items.map((item) => ({ id: item.id, title: item.title, href: `/documents/${item.id}`, updatedAt: item.updatedAt.toISOString() })),
+  });
+}
+
 export async function POST(request: Request) {
   const user = await apiUser();
   if (!user) return unauthorized();

@@ -87,16 +87,15 @@ export function applyStyle(prompt: string, styleId?: string) {
 
 export function enhanceImagePrompt(prompt: string) {
   const clean = prompt.replace(/\s+/g, " ").trim();
-  if (clean.length > 80) return clean;
   const kind = classifyImagePrompt(clean);
   const lead = kind === "logo"
-    ? "A simple, original mark"
+    ? "A simple, original mark, vector-like, plain background"
     : kind === "text"
       ? "A designed frame with the requested lettering rendered clearly"
       : kind === "illustration"
         ? "A finished illustration with a consistent style"
-        : "A specific photograph with a clear subject";
-  return `${lead}: ${clean}. Show one subject, a deliberate background, and no watermark.`.slice(0, 4000);
+        : "Photoreal photograph, sharp subject, natural light, high detail, 35mm";
+  return `${lead}: ${clean}. One subject, a deliberate background, no watermark, no logo, no text overlay.`.slice(0, 4000);
 }
 
 export type ProviderCaps = { seed: boolean; negative: boolean; reference: boolean; edit: boolean; variations: number };

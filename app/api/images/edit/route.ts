@@ -1,11 +1,25 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { bestModel } from "@/lib/providers/assign";
-import { editImage } from "@/lib/providers/images";
+import { GEMINI_IMAGE_MODELS, editImage } from "@/lib/providers/images";
+import { ProviderError } from "@/lib/providers/types";
 import { apiUser, fail, unauthorized } from "@/lib/server/http";
-import { extForMime, loadKeys, loadModels, modelByRef, saveMedia } from "@/lib/server/store";
+import { extForMime, loadKeys, modelByRef, saveMedia } from "@/lib/server/store";
 import { uid } from "@/lib/utils";
 import { mockRequested, tinyPng } from "@/lib/server/mock-media";
+
+const AI_PROMPTS: Record<string, string> = {
+  enhance: "Photoreal enhancement: sharper detail, natural color, keep the same composition, no watermark.",
+  relight: "Relight this photograph with cinematic lighting. Keep the same subject and framing.",
+  "change sky": "Replace the sky with a dramatic natural sky. Keep the rest of the scene.",
+  "swap background": "Replace the background with a clean, photoreal setting. Keep the subject.",
+  expand: "Outpaint and expand the canvas naturally on every side. Keep the subject.",
+  "face restore": "Restore faces: natural skin, sharp eyes, keep identity. No beauty filter look.",
+  colorize: "Colorize this image with realistic colors. Keep structure.",
+  "edit text": "Redraw any lettering so it is sharp and spelled correctly. Keep layout.",
+  "style transfer": "Restyle this image as a cohesive photoreal photograph. Keep composition.",
+  variations: "Create a close variation of this image. Same subject, slightly different framing.",
+  "remove object": "Remove the masked or distracting object and fill the area naturally.",
+};
 
 export async function POST(request: Request) {
   const user = await apiUser();
@@ -26,38 +40,58 @@ export async function POST(request: Request) {
       });
       return NextResponse.json({ id: item.id, preview: item.preview, model: "mock" });
     }
-    if (!prompt) return NextResponse.json({ error: "Add an image and a prompt." }, { status: 400 });
-    const models = await loadModels(user.id);
-    const model = modelRef !== "auto" ? await modelByRef(user.id, modelRef) : bestModel(models, "images");
-    if (!model) return NextResponse.json({ error: "Add a key that supports image editing.", code: "no_image_model" }, { status: 400 });
+    const instruction = AI_PROMPTS[mode] ? `${AI_PROMPTS[mode]} ${prompt}`.trim() : prompt;
+    if (!instruction) return NextResponse.json({ error: "Add an image and a prompt." }, { status: 400 });
     const keys = await loadKeys(user.id);
-    const key = keys.get(model.provider);
-    if (!key) return NextResponse.json({ error: "The image model’s key is missing.", code: "no_image_model" }, { status: 400 });
-    const instruction =
-      mode === "remove" ? `Remove the masked object and fill the area naturally. ${prompt}` : mode === "background" ? `Replace the background. ${prompt}` : mode === "upscale" ? `Increase clarity and detail without changing the subject. ${prompt}` : prompt;
-    const file = await editImage({
-      provider: model.provider,
-      modelId: model.modelId,
-      key,
-      prompt: instruction,
-      image: Buffer.from(await image.arrayBuffer()),
-      mime: image.type || "image/png",
-      mask: mask instanceof File ? Buffer.from(await mask.arrayBuffer()) : undefined,
-    });
-    const id = uid();
-    const relative = await saveMedia(user.id, id, extForMime(file.mime), file.bytes);
-    const item = await prisma.libraryItem.create({
-      data: {
-        userId: user.id,
-        kind: "image",
-        title: prompt.slice(0, 80),
-        href: `/images/${id}`,
-        preview: `/api/media/${id}`,
-        refId: id,
-        metaJson: JSON.stringify({ path: relative, mime: file.mime, model: model.displayName, edit: mode }),
-      },
-    });
-    return NextResponse.json({ id: item.id, preview: item.preview, model: model.displayName });
+    const selected = modelRef !== "auto" ? await modelByRef(user.id, modelRef) : null;
+    const attempts: { provider: "google" | "openai" | "openrouter"; modelId: string; key: string }[] = [];
+    if (selected && (selected.provider === "google" || selected.provider === "openai" || selected.provider === "openrouter") && keys.get(selected.provider)) {
+      attempts.push({ provider: selected.provider, modelId: selected.modelId, key: keys.get(selected.provider)! });
+    }
+    if (keys.has("google")) {
+      for (const modelId of GEMINI_IMAGE_MODELS) attempts.push({ provider: "google", modelId, key: keys.get("google")! });
+    }
+    if (keys.has("openai")) attempts.push({ provider: "openai", modelId: "gpt-image-1", key: keys.get("openai")! });
+    if (keys.has("openrouter")) attempts.push({ provider: "openrouter", modelId: "openai/gpt-image-1", key: keys.get("openrouter")! });
+    if (!attempts.length) {
+      return NextResponse.json({
+        error: "This AI edit needs a Gemini or OpenAI image key. Add one in Settings > API keys.",
+        code: "no_image_model",
+      }, { status: 400 });
+    }
+    const imageBytes = Buffer.from(await image.arrayBuffer());
+    const maskBytes = mask instanceof File ? Buffer.from(await mask.arrayBuffer()) : undefined;
+    const failures: string[] = [];
+    for (const attempt of attempts) {
+      try {
+        const file = await editImage({
+          provider: attempt.provider,
+          modelId: attempt.modelId,
+          key: attempt.key,
+          prompt: instruction,
+          image: imageBytes,
+          mime: image.type || "image/png",
+          mask: maskBytes,
+        });
+        const id = uid();
+        const relative = await saveMedia(user.id, id, extForMime(file.mime), file.bytes);
+        const item = await prisma.libraryItem.create({
+          data: {
+            userId: user.id,
+            kind: "image",
+            title: instruction.slice(0, 80),
+            href: `/images/${id}`,
+            preview: `/api/media/${id}`,
+            refId: id,
+            metaJson: JSON.stringify({ path: relative, mime: file.mime, model: attempt.modelId, edit: mode, provider: attempt.provider }),
+          },
+        });
+        return NextResponse.json({ id: item.id, preview: item.preview, model: attempt.modelId, provider: attempt.provider });
+      } catch (error) {
+        failures.push(error instanceof ProviderError ? error.message : error instanceof Error ? error.message : "edit failed");
+      }
+    }
+    return NextResponse.json({ error: failures.join(" ") || "Image edit failed.", code: "image_failed" }, { status: 502 });
   } catch (error) {
     return fail(error);
   }

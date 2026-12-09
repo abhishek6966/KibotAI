@@ -11,6 +11,13 @@ const schema = z.object({
   images: z.array(z.string().max(500_000)).max(4).optional(),
 });
 
+export async function GET() {
+  const user = await apiUser();
+  if (!user) return unauthorized();
+  const items = await prisma.website.findMany({ where: { userId: user.id }, orderBy: { activityAt: "desc" }, take: 40 });
+  return NextResponse.json({ items: items.map((item) => ({ id: item.id, name: item.name, href: `/websites/${item.id}`, status: item.status })) });
+}
+
 export async function POST(request: Request) {
   const user = await apiUser();
   if (!user) return unauthorized();

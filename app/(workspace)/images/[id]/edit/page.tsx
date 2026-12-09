@@ -8,5 +8,5 @@ export default async function EditImagePage({ params }: { params: Promise<{ id: 
   const { id } = await params;
   const item = await prisma.libraryItem.findFirst({ where: { userId: user.id, OR: [{ id }, { refId: id }] } });
   if (!item?.preview) notFound();
-  return <ImageEditor title={item.title} src={item.preview} />;
+  return <ImageEditor id={item.refId || item.id} title={item.title} src={item.preview} />;
 }

@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { apiUser, unauthorized } from "@/lib/server/http";
 import { mediaFilePath, readMedia } from "@/lib/server/store";
 import { jsonParse } from "@/lib/utils";
+import { stripCornerWatermark } from "@/lib/image/strip";
 
 export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
   const user = await apiUser();
@@ -18,7 +19,8 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     return new Response("No file", { status: 404 });
   }
   if (meta.path.startsWith("db:") || meta.path.startsWith("s3:")) {
-    const bytes = await readMedia(meta.path);
+    const stored = await readMedia(meta.path);
+    const bytes = (meta.mime || "").startsWith("image/") ? await stripCornerWatermark(stored) : stored;
     return new Response(new Uint8Array(bytes), {
       headers: { "Content-Type": meta.mime || "application/octet-stream", "Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff" },
     });

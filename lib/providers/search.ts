@@ -1,5 +1,7 @@
 import { completeChat } from "@/lib/providers/chat";
 import type { ClassifiedModel, FetchLike } from "@/lib/providers/types";
+import { searchAllEngines } from "@/lib/research/search";
+import { readPage } from "@/lib/research/extract";
 
 export async function webSearch(options: {
   query: string;
@@ -17,7 +19,7 @@ export async function webSearch(options: {
       messages: [{ role: "user", content: options.query }],
       fetchImpl: options.fetchImpl,
     });
-    return result.text || "No results.";
+    if (result.text) return result.text;
   }
   const google = options.keys.get("google");
   const model = options.models.find((item) => item.provider === "google" && item.capabilities.includes("chat"));
@@ -34,9 +36,20 @@ export async function webSearch(options: {
         }),
       },
     );
-    if (!response.ok) throw new Error(`Google search failed (${response.status}).`);
-    const json = (await response.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
-    return json.candidates?.[0]?.content?.parts?.map((part) => part.text ?? "").join("") || "No results.";
+    if (response.ok) {
+      const json = (await response.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
+      const text = json.candidates?.[0]?.content?.parts?.map((part) => part.text ?? "").join("") || "";
+      if (text) return text;
+    }
   }
-  throw new Error("Add a Perplexity or Google key to search the web.");
+  const found = await searchAllEngines({ query: options.query, keys: options.keys, fetchImpl: options.fetchImpl });
+  if (!found.hits.length) {
+    throw new Error(`No public pages came back after ${found.tried.join(", ") || "every engine"}. Add a Perplexity or Google key for a deeper search.`);
+  }
+  const pages = [];
+  for (const hit of found.hits.slice(0, 4)) {
+    const page = await readPage(hit.url, options.fetchImpl ?? fetch);
+    if (page.text) pages.push(`[${pages.length + 1}] ${page.title} ${page.url}\n${page.text.slice(0, 500)}`);
+  }
+  return pages.join("\n\n") || found.hits.map((hit, index) => `[${index + 1}] ${hit.title} ${hit.url}`).join("\n");
 }

@@ -1,6 +1,7 @@
 import { authHeaders, PROVIDERS } from "@/lib/providers/catalog";
 import { unpackCredential } from "@/lib/providers/credential";
 import { refineImagePrompt, shouldRetryImage, sniffImage } from "@/lib/providers/image-check";
+import { stripCornerWatermark } from "@/lib/image/strip";
 import { ProviderError, type FetchLike, type ProviderId } from "@/lib/providers/types";
 import { redact } from "@/lib/redact";
 
@@ -76,10 +77,12 @@ export async function editImage(args: {
     return { ...(await fileFromImageJson(await response.json(), fetchImpl)), prompt: args.prompt };
   }
   if (args.provider === "google") {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(args.modelId)}:generateContent`;
+    const key = unpackCredential(args.key).key;
+    const modelId = geminiImageModelId(args.modelId);
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent`;
     const response = await fetchImpl(url, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": args.key },
+      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
       body: JSON.stringify({
         contents: [
           {
@@ -256,6 +259,7 @@ export const GEMINI_IMAGE_MODELS = [
 ] as const;
 
 export const NVIDIA_IMAGE_URLS = {
+  fluxDev: "https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-dev",
   flux: "https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-schnell",
   sdxl: "https://ai.api.nvidia.com/v1/genai/stabilityai/stable-diffusion-xl",
   sd3: "https://ai.api.nvidia.com/v1/genai/stabilityai/stable-diffusion-3-medium",
@@ -270,9 +274,11 @@ export function geminiImageModelId(modelId: string) {
 
 export function nvidiaImageUrls(modelId: string) {
   const id = modelId.toLowerCase();
-  if (id.includes("sdxl") || id.includes("stable-diffusion-xl")) return [NVIDIA_IMAGE_URLS.sdxl, NVIDIA_IMAGE_URLS.flux, NVIDIA_IMAGE_URLS.sd3];
-  if (id.includes("sd3") || id.includes("stable-diffusion-3")) return [NVIDIA_IMAGE_URLS.sd3, NVIDIA_IMAGE_URLS.flux, NVIDIA_IMAGE_URLS.sdxl];
-  return [NVIDIA_IMAGE_URLS.flux, NVIDIA_IMAGE_URLS.sdxl, NVIDIA_IMAGE_URLS.sd3];
+  if (id.includes("sdxl") || id.includes("stable-diffusion-xl")) return [NVIDIA_IMAGE_URLS.sdxl, NVIDIA_IMAGE_URLS.fluxDev, NVIDIA_IMAGE_URLS.flux, NVIDIA_IMAGE_URLS.sd3];
+  if (id.includes("sd3") || id.includes("stable-diffusion-3")) return [NVIDIA_IMAGE_URLS.sd3, NVIDIA_IMAGE_URLS.fluxDev, NVIDIA_IMAGE_URLS.flux, NVIDIA_IMAGE_URLS.sdxl];
+  if (id.includes("schnell")) return [NVIDIA_IMAGE_URLS.flux, NVIDIA_IMAGE_URLS.fluxDev, NVIDIA_IMAGE_URLS.sdxl, NVIDIA_IMAGE_URLS.sd3];
+  if (id.includes("flux.1-dev") || id.includes("flux-dev")) return [NVIDIA_IMAGE_URLS.fluxDev, NVIDIA_IMAGE_URLS.flux, NVIDIA_IMAGE_URLS.sdxl, NVIDIA_IMAGE_URLS.sd3];
+  return [NVIDIA_IMAGE_URLS.fluxDev, NVIDIA_IMAGE_URLS.flux, NVIDIA_IMAGE_URLS.sdxl, NVIDIA_IMAGE_URLS.sd3];
 }
 
 export async function nvidiaImage(
@@ -284,16 +290,23 @@ export async function nvidiaImage(
   const seed = Number.isFinite(args.seed) ? Math.max(0, Math.floor(args.seed as number)) : 0;
   const errors: string[] = [];
   for (const url of nvidiaImageUrls(args.modelId)) {
+    const fluxDev = url.includes("flux.1-dev");
     const flux = url.includes("flux");
-    const bodies = flux
+    const bodies = fluxDev
       ? [
-          { prompt: args.prompt, height: 1024, width: 1024, cfg_scale: 0, mode: "base", samples: 1, seed, steps: 4 },
-          { prompt: args.prompt, seed, width: 1024, height: 1024 },
+          { prompt: args.prompt, height: 1280, width: 1280, cfg_scale: 3.5, mode: "base", samples: 1, seed, steps: 30 },
+          { prompt: args.prompt, height: 1024, width: 1024, cfg_scale: 3.5, mode: "base", samples: 1, seed, steps: 28 },
+          { prompt: args.prompt, width: 1024, height: 1024, steps: 20 },
         ]
-      : [
-          { prompt: args.prompt, seed, width: Math.min(1024, ratio.width), height: Math.min(1024, ratio.height) },
-          { text_prompts: [{ text: args.prompt, weight: 1 }], seed, cfg_scale: 5, steps: 25 },
-        ];
+      : flux
+        ? [
+            { prompt: args.prompt, height: 1024, width: 1024, cfg_scale: 0, mode: "base", samples: 1, seed, steps: 4 },
+            { prompt: args.prompt, seed, width: 1024, height: 1024 },
+          ]
+        : [
+            { prompt: args.prompt, seed, width: Math.min(1024, ratio.width), height: Math.min(1024, ratio.height) },
+            { text_prompts: [{ text: args.prompt, weight: 1 }], seed, cfg_scale: 5, steps: 25 },
+          ];
     for (const body of bodies) {
       const response = await fetchImpl(url, {
         method: "POST",
@@ -314,26 +327,80 @@ export async function nvidiaImage(
   throw new ProviderError(`NVIDIA returned no image. ${errors.join("; ")}`.trim(), 502, "nvidia", true);
 }
 
-export function pollinationsUrl(prompt: string, width = 1024, height = 1024) {
+export function pollinationsSize(ratio = "1:1") {
+  if (ratio === "16:9") return { width: 1280, height: 720 };
+  if (ratio === "9:16") return { width: 768, height: 1280 };
+  if (ratio === "4:3") return { width: 1280, height: 960 };
+  if (ratio === "3:4") return { width: 960, height: 1280 };
+  return { width: 1280, height: 1280 };
+}
+
+export function pollinationsUrl(prompt: string, width = 1280, height = 1280, token?: string) {
   const encoded = encodeURIComponent(prompt.replace(/\s+/g, " ").trim().slice(0, 400) || "image");
-  return `https://image.pollinations.ai/prompt/${encoded}?width=${width}&height=${height}&nologo=true&model=flux`;
+  const auth = token ? `&token=${encodeURIComponent(token)}` : "";
+  return `https://image.pollinations.ai/prompt/${encoded}?width=${width}&height=${height}&nologo=true&enhance=true&private=true&referrer=kibotai.app&model=flux${auth}`;
 }
 
 export async function pollinationsImage(
-  args: { prompt: string; ratio?: string; signal?: AbortSignal },
+  args: { prompt: string; ratio?: string; signal?: AbortSignal; key?: string },
   fetchImpl: FetchLike = fetch,
 ): Promise<GeneratedFile> {
-  const size = SIZE[args.ratio ?? "1:1"] ?? SIZE["1:1"];
-  const url = pollinationsUrl(args.prompt, size.width, size.height);
-  const response = await fetchImpl(url, {
-    headers: { Accept: "image/*,application/octet-stream", "User-Agent": "KibotAI/0.1" },
-    signal: args.signal,
-  });
+  const size = pollinationsSize(args.ratio ?? "1:1");
+  const url = pollinationsUrl(args.prompt, size.width, size.height, args.key);
+  const headers: Record<string, string> = {
+    Accept: "image/*,application/octet-stream",
+    "User-Agent": "KibotAI/0.1",
+    Referer: "https://kibotai.app/",
+  };
+  if (args.key) headers.Authorization = `Bearer ${args.key}`;
+  const response = await fetchImpl(url, { headers, signal: args.signal });
   if (!response.ok) throw new ProviderError(`Pollinations returned ${response.status}.`, response.status, "pollinations", true);
   const bytes = Buffer.from(await response.arrayBuffer());
   const mime = sniffImage(bytes) || (response.headers.get("content-type") || "").split(";")[0].trim();
   if (!sniffImage(bytes)) throw new ProviderError("Pollinations did not return an image file.", 502, "pollinations", true);
-  return { mime: mime.startsWith("image/") ? mime : "image/jpeg", bytes, prompt: args.prompt };
+  const stripped = await stripCornerWatermark(bytes);
+  return { mime: sniffImage(stripped) || (mime.startsWith("image/") ? mime : "image/jpeg"), bytes: Buffer.from(stripped) as unknown as Buffer, prompt: args.prompt };
+}
+
+export async function nvidiaImageEdit(
+  args: { key: string; prompt: string; image: Buffer; mime: string; signal?: AbortSignal },
+  fetchImpl: FetchLike,
+): Promise<GeneratedFile> {
+  const key = unpackCredential(args.key).key;
+  const encoded = args.image.toString("base64");
+  const dataUrl = `data:${args.mime || "image/png"};base64,${encoded}`;
+  const errors: string[] = [];
+  const attempts: { url: string; body: Record<string, unknown> }[] = [
+    {
+      url: NVIDIA_IMAGE_URLS.fluxDev,
+      body: { prompt: args.prompt, image: encoded, strength: 0.55, steps: 28, width: 1024, height: 1024, cfg_scale: 3.5, mode: "base", samples: 1 },
+    },
+    {
+      url: NVIDIA_IMAGE_URLS.fluxDev,
+      body: { prompt: args.prompt, init_image: encoded, image_strength: 0.45, steps: 28, width: 1024, height: 1024 },
+    },
+    {
+      url: NVIDIA_IMAGE_URLS.flux,
+      body: { prompt: args.prompt, image: dataUrl, steps: 8, width: 1024, height: 1024 },
+    },
+  ];
+  for (const attempt of attempts) {
+    const response = await fetchImpl(attempt.url, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify(attempt.body),
+      signal: args.signal,
+    });
+    if (!response.ok) {
+      errors.push(`${attempt.url} ${response.status}`);
+      if (response.status === 401 || response.status === 403) throw await asError(response, "nvidia");
+      continue;
+    }
+    const file = bytesFromImagePayload(await response.json());
+    if (file) return { ...file, prompt: args.prompt };
+    errors.push(`${attempt.url} empty`);
+  }
+  throw new ProviderError(`NVIDIA img2img returned no image. ${errors.join("; ")}`.trim(), 502, "nvidia", true);
 }
 
 export function bytesFromImagePayload(json: unknown): { mime: string; bytes: Buffer } | null {

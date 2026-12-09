@@ -1,7 +1,10 @@
 import { prisma } from "@/lib/db";
 import { generateSite } from "@/lib/sites/generate";
+import { applySitePatch, validateSite } from "@/lib/sites/validate";
 import { apiUser, fail, sseStream, unauthorized } from "@/lib/server/http";
 import { jsonParse } from "@/lib/utils";
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +20,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     const notes = body.note ? [body.note] : [];
     return sseStream(async (send) => {
       send({ type: "status", message: "Reading the brief" });
-      const built = generateSite({
+      let built = generateSite({
         brief: site.brief,
         answers,
         notes,
@@ -25,6 +28,9 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         seoDescription: site.seoDescription,
         hideBadge: site.hideBadge,
       });
+      if (body.note) built = { ...built, files: applySitePatch(built.files, body.note) };
+      const check = validateSite(built.files);
+      built.warnings.push(...check.warnings);
       const versions = jsonParse<{ id: string; label: string; createdAt: string; files: Record<string, string> }[]>(site.versionsJson, []);
       const previous = jsonParse<Record<string, string>>(site.filesJson, {});
       if (Object.keys(previous).length) {
@@ -50,6 +56,14 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
           ]),
         },
       });
+      const root = process.env.KIBOTAI_DATA_DIR;
+      if (root) {
+        const dir = path.join(root, "websites", site.slug);
+        await mkdir(dir, { recursive: true });
+        for (const [file, content] of Object.entries(built.files)) {
+          await writeFile(path.join(dir, file), content);
+        }
+      }
       send({ type: "files", paths: Object.keys(built.files) });
       send({ type: "ready", id });
     }, request.signal);

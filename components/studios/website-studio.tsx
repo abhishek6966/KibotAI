@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronLeft, ChevronRight, Monitor, RotateCw, Smartphone, Tablet } from "lucide-react";
 import type { SiteQuestion } from "@/lib/sites/generate";
@@ -15,6 +15,10 @@ export function WebsiteHome({ prompt = "" }: { prompt?: string }) {
   const router = useRouter();
   const [text, setText] = useState(prompt);
   const [error, setError] = useState("");
+  const [projects, setProjects] = useState<{ id: string; name: string; href: string; status: string }[]>([]);
+  useEffect(() => {
+    void fetch("/api/websites").then((response) => response.json()).then((body) => setProjects(body.items || [])).catch(() => setProjects([]));
+  }, []);
   async function start() {
     const response = await fetch("/api/websites", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ brief: text }) });
     const body = await response.json();
@@ -34,6 +38,13 @@ export function WebsiteHome({ prompt = "" }: { prompt?: string }) {
       </StudioHero>
       <div className="mx-auto mt-6 flex max-w-3xl flex-wrap justify-center gap-2 px-4">{["Linen shop", "Studio portfolio", "Neighborhood cafe"].map((template) => <button type="button" key={template} className="h-10 rounded-full border border-line bg-surface px-3 text-sm" onClick={() => setText(`A ${template.toLowerCase()} with a quiet homepage`)}>{template}</button>)}</div>
       {error ? <p className="mt-3 text-center text-sm text-danger">{error}</p> : null}
+      {projects.length ? (
+        <ul className="mx-auto mt-8 max-w-3xl space-y-2 px-4">
+          {projects.map((project) => (
+            <li key={project.id}><button type="button" className="flex w-full items-center justify-between rounded-2xl border border-line bg-surface px-4 py-3 text-left" onClick={() => router.push(project.href)}><span>{project.name}</span><span className="text-xs text-muted">{project.status}</span></button></li>
+          ))}
+        </ul>
+      ) : null}
     </div>
   );
 }
@@ -50,6 +61,7 @@ export function WebsiteIde({ site }: { site: { id: string; name: string; slug: s
   const [path, setPath] = useState("/");
   const [pickedVersion, setPickedVersion] = useState<string | null>(null);
   const [previewKey, setPreviewKey] = useState(0);
+  const [picked, setPicked] = useState<{ selector: string; text: string } | null>(null);
   const question = site.questions[step];
   const hasFiles = Object.keys(site.files).length > 0;
 
@@ -57,6 +69,14 @@ export function WebsiteIde({ site }: { site: { id: string; name: string; slug: s
     await fetch(`/api/websites/${site.id}/build`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ answers: next }) });
     router.refresh();
   }
+
+  useEffect(() => {
+    function onMessage(event: MessageEvent) {
+      if (event.data?.type === "kibotai-pick") setPicked({ selector: String(event.data.selector || ""), text: String(event.data.text || "") });
+    }
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, []);
 
   const width = device === "Desktop" ? 1440 : device === "Tablet" ? 834 : 390;
   const devices = [
@@ -135,6 +155,7 @@ export function WebsiteIde({ site }: { site: { id: string; name: string; slug: s
                     ))}
                   </div>
                   <span className="text-xs text-muted">{width} wide</span>
+                  {picked ? <span className="text-xs text-muted">Inspect: {picked.selector} “{picked.text}”</span> : <span className="text-xs text-muted">Click the preview to inspect</span>}
                 </div>
                 <div className="flex flex-1 justify-center overflow-auto p-6">
                   {site.awake && hasFiles ? <iframe key={previewKey} title="Site preview" className="h-[640px] rounded-xl border border-line bg-white shadow-sm" style={{ width: device === "Desktop" ? "100%" : width, maxWidth: "100%", transform: `scale(${zoom / 100})`, transformOrigin: "top center" }} src={`/preview/${site.id}${path === "/" ? "/" : path}`} /> : <div className="m-auto max-w-md rounded-2xl bg-white p-8 text-center shadow-sm"><p className="font-medium">Preview paused</p><p className="text-sm text-muted">It sleeps when nobody is looking. Waking it takes a few seconds.</p><button type="button" className="mt-4 h-11 rounded-full bg-ink px-4 text-white" onClick={async () => { await fetch(`/api/websites/${site.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ awake: true }) }); if (!hasFiles) await build(); router.refresh(); }}>Wake it up</button></div>}

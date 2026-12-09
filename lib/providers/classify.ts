@@ -28,7 +28,7 @@ export function classifyModel(provider: ProviderId, raw: RawModel): ClassifiedMo
   if (image) capabilities.add("image");
 
   const video =
-    has(id, /\bveo[\d.-]|sora|kling|runway|luma-dream|dream-machine|cogvideo|hunyuan-video|minimax-video|wan2|wan-2|gen-3|ray-flash|ltx-video|mochi/) ||
+    has(id, /\bveo[\d.-]|sora|kling|runway|luma-dream|dream-machine|cogvideo|hunyuan-video|minimax-video|wan2|wan-2|wan2\.|gen-3|ray-flash|ltx-video|ltx-2|mochi|cosmos3|cosmos-/) ||
     hint === "video" ||
     hint.includes("text-to-video");
   if (video) capabilities.add("video");

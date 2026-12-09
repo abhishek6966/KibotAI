@@ -45,7 +45,7 @@ export function imageAttemptOrder(input: {
   if (preferred?.provider && preferred.provider !== "groq" && keys.has(preferred.provider)) {
     add(preferred.provider, preferred.modelId || defaultModel(preferred.provider));
   }
-  if (keys.has("nvidia")) add("nvidia", "black-forest-labs/flux.1-schnell");
+  if (keys.has("nvidia")) add("nvidia", "black-forest-labs/flux.1-dev");
   if (keys.has("google")) {
     for (const modelId of GEMINI_IMAGE_MODELS) add("google", modelId);
   }
@@ -58,7 +58,7 @@ export function imageAttemptOrder(input: {
 }
 
 function defaultModel(provider: string) {
-  if (provider === "nvidia") return "black-forest-labs/flux.1-schnell";
+  if (provider === "nvidia") return "black-forest-labs/flux.1-dev";
   if (provider === "google") return GEMINI_IMAGE_MODELS[0];
   if (provider === "openai" || provider === "openrouter") return "gpt-image-1";
   if (provider === "xai") return "grok-2-image";
@@ -92,7 +92,7 @@ export async function generateImageChain(args: {
       args.onStatus?.(`Calling ${label(attempt.provider)}`);
       const file =
         attempt.provider === "pollinations"
-          ? await pollinationsImage({ prompt: args.prompt, ratio: args.ratio, signal: args.signal }, fetchImpl)
+          ? await pollinationsImage({ prompt: args.prompt, ratio: args.ratio, signal: args.signal, key: args.keys.get("pollinations") }, fetchImpl)
           : await generateImage({
               provider: attempt.provider,
               modelId: attempt.modelId,

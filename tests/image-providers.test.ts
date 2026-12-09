@@ -42,7 +42,7 @@ describe("image attempt order", () => {
     ]);
     const order = imageAttemptOrder({ preferred: { provider: "groq", modelId: "llama" }, keys });
     expect(order.map((item) => `${item.provider}:${item.modelId}`)).toEqual([
-      "nvidia:black-forest-labs/flux.1-schnell",
+      "nvidia:black-forest-labs/flux.1-dev",
       ...GEMINI_IMAGE_MODELS.map((id) => `google:${id}`),
       "pollinations:flux",
     ]);
@@ -55,7 +55,7 @@ describe("image attempt order", () => {
     ]);
     const order = imageAttemptOrder({ preferred: { provider: "google", modelId: "gemini-2.5-flash-image" }, keys });
     expect(order[0]).toEqual({ provider: "google", modelId: "gemini-2.5-flash-image" });
-    expect(order[1]).toEqual({ provider: "nvidia", modelId: "black-forest-labs/flux.1-schnell" });
+    expect(order[1]).toEqual({ provider: "nvidia", modelId: "black-forest-labs/flux.1-dev" });
     expect(order.at(-1)).toEqual({ provider: "pollinations", modelId: "flux" });
   });
 });
@@ -157,7 +157,7 @@ describe("Groq", () => {
 describe("Pollinations fallback", () => {
   it("fetches image bytes from the public flux URL", async () => {
     const fetchImpl: FetchLike = async (url) => {
-      expect(String(url)).toBe(pollinationsUrl("a blue beetle", 1024, 1024));
+      expect(String(url)).toBe(pollinationsUrl("a blue beetle", 1280, 1280));
       return new Response(PNG, { headers: { "content-type": "image/png" } });
     };
     const file = await generateImageChain({
@@ -199,7 +199,7 @@ describe("generateImageChain", () => {
     expect(file.provider).toBe("google");
     expect(file.bytes.equals(PNG)).toBe(true);
     expect(urls.some((url) => url.includes("groq"))).toBe(false);
-    expect(urls[0]).toBe(NVIDIA_IMAGE_URLS.flux);
+    expect(urls[0]).toBe(NVIDIA_IMAGE_URLS.fluxDev);
   });
 
   it("surfaces provider errors instead of a placeholder when every attempt fails", async () => {
