@@ -20,10 +20,11 @@ export function classifyModel(provider: ProviderId, raw: RawModel): ClassifiedMo
   }
 
   const image =
-    has(id, /dall-e|gpt-image|imagen|flux|stable-diffusion|sdxl|sd3|recraft|ideogram|kolors|playground|grok-.*image|image-preview|flash-image|gemini-.*image|seedream|qwen-image/) ||
-    hint === "image" ||
-    hint.includes("text-to-image") ||
-    hint.includes("image-generation");
+    provider !== "groq" &&
+    (has(id, /dall-e|gpt-image|imagen|flux|stable-diffusion|sdxl|sd3|recraft|ideogram|kolors|playground|grok-.*image|image-preview|flash-image|gemini-.*image|seedream|qwen-image/) ||
+      hint === "image" ||
+      hint.includes("text-to-image") ||
+      hint.includes("image-generation"));
   if (image) capabilities.add("image");
 
   const video =

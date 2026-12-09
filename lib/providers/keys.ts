@@ -198,10 +198,16 @@ export async function listModels(provider: ProviderId, rawKey: string, fetchImpl
   }
   const payload = await response.json().catch(() => ({}));
   const models = parseModelList(payload);
-  if (models.length) return models;
+  if (models.length) return mergeFallbackModels(models, spec.fallbackModels);
   if (spec.fallbackModels?.length) return spec.fallbackModels;
   if (provider === "perplexity") return [{ id: "sonar", name: "sonar" }];
   return models;
+}
+
+function mergeFallbackModels(models: RawModel[], extra?: RawModel[]) {
+  if (!extra?.length) return models;
+  const seen = new Set(models.map((model) => model.id));
+  return [...models, ...extra.filter((model) => !seen.has(model.id))];
 }
 
 const LIKELY_SK: ProviderId[] = ["openai", "stability", "deepseek", "together", "mistral", "groq"];

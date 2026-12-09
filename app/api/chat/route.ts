@@ -1,10 +1,9 @@
 import { z } from "zod";
 import type { Message } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import { PROVIDERS } from "@/lib/providers/catalog";
-import { generateImage } from "@/lib/providers/images";
+import { generateImageChain } from "@/lib/providers/image-chain";
 import { classifyIntent, imageModelCandidates, imagePromptForCorrection } from "@/lib/providers/router";
-import { ProviderError, type ChatMessage, type ClassifiedModel, type ProviderId } from "@/lib/providers/types";
+import { type ChatMessage, type ProviderId } from "@/lib/providers/types";
 import { streamTurn } from "@/lib/gateway/stream-turn";
 import { apiUser, fail, sseStream, unauthorized } from "@/lib/server/http";
 import { chooseModel, extForMime, loadKeys, loadModels, recordUsage, removeMedia, saveMedia } from "@/lib/server/store";
@@ -38,19 +37,6 @@ const schema = z.object({
     .max(4)
     .optional(),
 });
-
-function imageFailureReason(error: unknown) {
-  if (error instanceof ProviderError) {
-    const message = error.message.toLowerCase();
-    if (error.status === 401 || error.status === 403 || /api key not valid|invalid api key|unauthorized/i.test(message)) return "key or permission rejected";
-    if (error.status === 429) return "rate limited";
-    if (error.status === 0) return "unreachable";
-    if (error.status >= 500) return `temporarily unavailable (HTTP ${error.status})`;
-    return `HTTP ${error.status}`;
-  }
-  if (error instanceof Error && /network|could not reach|failed to fetch|fetch failed|ECONN|ENOTFOUND|ETIMEDOUT/i.test(error.message)) return "unreachable";
-  return "request failed";
-}
 
 async function persistChatImage(input: {
   userId: string;
@@ -306,138 +292,36 @@ export async function POST(request: Request) {
       const keys = await loadKeys(user.id);
 
       if (intent === "images") {
-        const imageCandidates = imageModelCandidates(models, new Set(keys.keys()));
-        if (!imageCandidates.length) {
-          if (images.length) {
-            const text = "No image model is available to edit the attached image. Add a key that can draw, then try again.";
-            const assistant = await prisma.message.create({
-              data: { conversationId: conversation.id, turnId, role: "assistant", content: text, status: "complete" },
-            });
-            send({ type: "delta", text });
-            send({ type: "done", conversationId: conversation.id, userMessageId: userRow.id, assistantMessageId: assistant.id });
-            return;
-          }
-          send({ type: "status", message: "No image model is connected. Drawing a simple PNG locally…" });
-          try {
-            const bytes = await createPythonImage(imagePrompt, signal);
-            const text = retriesPreviousImage
-              ? "I retried your previous image request and created a real PNG locally. It is stylized, not photorealistic."
-              : "No image model is connected, so I created a simple PNG locally. It is stylized, not photorealistic.";
-            const result = await persistChatImage({
-              userId: user.id,
-              conversationId: conversation.id,
-              turnId,
-              prompt: imagePrompt,
-              bytes,
-              mime: "image/png",
-              provider: "python",
-              modelId: "procedural-illustration",
-              content: text,
-            });
-            send({ type: "image", url: result.item.preview, title: result.item.title, mime: result.mime, name: result.name, href: result.href });
-            send({ type: "delta", text });
-            send({ type: "done", conversationId: conversation.id, userMessageId: userRow.id, assistantMessageId: result.assistant.id });
-          } catch (error) {
-            if (signal.aborted) throw error;
-            send({
-              type: "error",
-              code: "image_local_fallback_failed",
-              title: "Couldn't create the PNG",
-              detail: "No image model is connected and local drawing failed. Check that Python 3 is available, then retry.",
-            });
-          }
-          return;
-        }
-        const failures: string[] = [];
-        let file: Awaited<ReturnType<typeof generateImage>> | null = null;
-        let model: ClassifiedModel | null = null;
-        let lastFailedModel: ClassifiedModel | null = null;
-        const blockedImageProviders = new Set<ProviderId>();
-        for (const candidate of imageCandidates) {
-          if (blockedImageProviders.has(candidate.provider)) continue;
-          const key = keys.get(candidate.provider);
-          if (!key) continue;
-          if (lastFailedModel) {
-            const message = lastFailedModel.provider === candidate.provider
-              ? `${lastFailedModel.modelId} failed. Trying ${candidate.modelId}.`
-              : `${PROVIDERS[lastFailedModel.provider].label} failed. Trying ${PROVIDERS[candidate.provider].label}.`;
-            send({ type: "fallback", message });
-          }
-          send({ type: "status", message: `Drawing with ${candidate.modelId}…` });
-          try {
-            file = await generateImage({ provider: candidate.provider, modelId: candidate.modelId, key, prompt: imagePrompt, signal });
-            model = candidate;
-            break;
-          } catch (error) {
-            if (signal.aborted) throw error;
-            failures.push(`${PROVIDERS[candidate.provider].label} / ${candidate.modelId} (${imageFailureReason(error)})`);
-            lastFailedModel = candidate;
-            if (error instanceof ProviderError && (error.status === 401 || error.status === 429)) {
-              blockedImageProviders.add(candidate.provider);
-            }
-          }
-        }
-        if (!file || !model) {
-          const imageProviders = new Set(models.filter((candidate) => candidate.capabilities.includes("image")).map((candidate) => candidate.provider));
-          const chatOnlyProviders = [...new Set(
-            models
-              .filter((candidate) => keys.has(candidate.provider) && candidate.capabilities.includes("chat") && !imageProviders.has(candidate.provider))
-              .map((candidate) => candidate.provider),
-          )].map((provider) => PROVIDERS[provider].label);
-          const details = [
-            failures.length ? `Tried: ${failures.join("; ")}.` : "",
-            chatOnlyProviders.length ? `${chatOnlyProviders.join(" and ")} models here support chat, not image generation.` : "",
-          ].filter(Boolean).join(" ");
-          if (!images.length) {
-            send({ type: "status", message: "The image model failed. Drawing a simple PNG locally…" });
-            try {
-              const bytes = await createPythonImage(imagePrompt, signal);
-              const text = retriesPreviousImage
-                ? `I retried your previous image request${failures.length ? ` after the image model failed (${failures.join("; ")})` : ""} and created a real PNG locally. It is stylized, not photorealistic.`
-                : `The image model failed${failures.length ? ` (${failures.join("; ")})` : ""}. I created a simple local PNG instead; it is stylized, not photorealistic.`;
-              const result = await persistChatImage({
-                userId: user.id,
-                conversationId: conversation.id,
-                turnId,
-                prompt: imagePrompt,
-                bytes,
-                mime: "image/png",
-                provider: "python",
-                modelId: "procedural-illustration",
-                content: text,
-              });
-              send({ type: "image", url: result.item.preview, title: result.item.title, mime: result.mime, name: result.name, href: result.href });
-              send({ type: "delta", text });
-              send({ type: "done", conversationId: conversation.id, userMessageId: userRow.id, assistantMessageId: result.assistant.id });
-              return;
-            } catch (error) {
-              if (signal.aborted) throw error;
-            }
-          }
-          send({
-            type: "error",
-            code: "image_fallback_exhausted",
-            title: "No connected image provider could create this image",
-            detail: `${details} ${images.length ? "Image editing needs a connected image model." : "Local PNG drawing also failed. Check that Python 3 is available, then retry."}`.trim(),
+        const preferred = imageModelCandidates(models, new Set(keys.keys()))[0];
+        try {
+          const file = await generateImageChain({
+            prompt: imagePrompt,
+            keys,
+            preferred: preferred ? { provider: preferred.provider, modelId: preferred.modelId } : undefined,
+            signal,
+            onStatus: (message) => send({ type: "status", message }),
           });
-          return;
+          const text = `Drawn with ${file.modelId}.`;
+          const result = await persistChatImage({
+            userId: user.id,
+            conversationId: conversation.id,
+            turnId,
+            prompt: imagePrompt,
+            bytes: file.bytes,
+            mime: file.mime,
+            provider: file.provider,
+            modelId: file.modelId,
+            content: text,
+          });
+          await recordUsage({ userId: user.id, provider: file.provider, modelId: file.modelId, useCase: "images", promptTokens: estimateTokens(imagePrompt), completionTokens: 1000 });
+          send({ type: "image", url: result.item.preview, title: result.item.title, mime: result.mime, name: result.name, href: result.href });
+          send({ type: "delta", text });
+          send({ type: "done", conversationId: conversation.id, userMessageId: userRow.id, assistantMessageId: result.assistant.id });
+        } catch (error) {
+          if (signal.aborted) throw error;
+          const message = error instanceof Error ? error.message : "Image generation failed.";
+          send({ type: "error", code: "image_failed", title: "The image did not come back", detail: message });
         }
-        const text = `Drawn with ${model.displayName}.`;
-        const result = await persistChatImage({
-          userId: user.id,
-          conversationId: conversation.id,
-          turnId,
-          prompt: imagePrompt,
-          bytes: file.bytes,
-          mime: file.mime,
-          provider: model.provider,
-          modelId: model.modelId,
-          content: text,
-        });
-        await recordUsage({ userId: user.id, provider: model.provider, modelId: model.modelId, useCase: "images", promptTokens: estimateTokens(imagePrompt), completionTokens: 1000 });
-        send({ type: "image", url: result.item.preview, title: result.item.title, mime: result.mime, name: result.name, href: result.href });
-        send({ type: "delta", text });
-        send({ type: "done", conversationId: conversation.id, userMessageId: userRow.id, assistantMessageId: result.assistant.id });
         return;
       }
 

@@ -10,10 +10,9 @@ import { citeResearch, draftContentPlan, parseResearchedPlan, RESEARCH_ASK, rese
 import { applyBrand, parseBrand } from "@/lib/slides/deck-pro";
 import { artworkSvg } from "@/lib/slides/artwork";
 import { completeChat } from "@/lib/providers/chat";
-import { bestModel } from "@/lib/providers/assign";
-import { generateImageChecked } from "@/lib/providers/images";
+import { generateImageChain } from "@/lib/providers/image-chain";
 import { prisma } from "@/lib/db";
-import { chooseModel, extForMime, loadKeys, loadModels, recordUsage, saveMedia } from "@/lib/server/store";
+import { chooseModel, extForMime, loadKeys, recordUsage, saveMedia } from "@/lib/server/store";
 import { uid } from "@/lib/utils";
 
 const schema = z.object({
@@ -90,29 +89,22 @@ export async function POST(request: Request) {
       let designed = designFromApprovedPlan(plan, prior.map((row) => row.signature), body.theme && body.theme !== "auto" ? body.theme : undefined);
       const brand = parseBrand(user.brandJson);
       if (brand) designed = applyBrand(designed, brand);
-      const models = await loadModels(user.id);
-      const imageModel = bestModel(models, "images");
-      const imageKey = imageModel ? keys.get(imageModel.provider) : undefined;
       const styleSeed = designed.design?.seed ?? 1;
-      if (imageModel && imageKey && imageModel.capabilities.includes("image")) {
-        for (const slide of designed.slides) {
-          try {
-            const file = await generateImageChecked({
-              provider: imageModel.provider,
-              modelId: imageModel.modelId,
-              key: imageKey,
-              prompt: `One consistent ${designed.design?.art || "editorial"} style for ${designed.title}. Slide: ${slide.title}`,
-              seed: styleSeed,
-            });
-            const mediaId = uid();
-            const relative = await saveMedia(user.id, mediaId, extForMime(file.mime), file.bytes);
-            await prisma.libraryItem.create({
-              data: { userId: user.id, kind: "image", title: slide.title.slice(0, 80), href: `/images/${mediaId}`, preview: `/api/media/${mediaId}`, refId: mediaId, metaJson: JSON.stringify({ path: relative, mime: file.mime, prompt: slide.title, collection: designed.title, tags: [designed.design?.art || "deck"], seed: styleSeed }) },
-            });
-            slide.image = { url: `/api/media/${mediaId}`, alt: slide.title, credit: imageModel.displayName };
-          } catch {
-            slide.image = slide.image ?? { url: artworkSvg({ art: designed.design?.art || "editorial", accent: designed.design?.accent || "#111", ink: designed.design?.ink || "#111", bg: designed.design?.bg || "#fff", title: slide.title }), alt: slide.title, credit: "Deck artwork" };
-          }
+      for (const slide of designed.slides) {
+        try {
+          const file = await generateImageChain({
+            prompt: `One consistent ${designed.design?.art || "editorial"} style for ${designed.title}. Slide: ${slide.title}`,
+            seed: styleSeed,
+            keys,
+          });
+          const mediaId = uid();
+          const relative = await saveMedia(user.id, mediaId, extForMime(file.mime), file.bytes);
+          await prisma.libraryItem.create({
+            data: { userId: user.id, kind: "image", title: slide.title.slice(0, 80), href: `/images/${mediaId}`, preview: `/api/media/${mediaId}`, refId: mediaId, metaJson: JSON.stringify({ path: relative, mime: file.mime, prompt: slide.title, collection: designed.title, tags: [designed.design?.art || "deck"], seed: styleSeed }) },
+          });
+          slide.image = { url: `/api/media/${mediaId}`, alt: slide.title, credit: file.modelId };
+        } catch {
+          slide.image = slide.image ?? { url: artworkSvg({ art: designed.design?.art || "editorial", accent: designed.design?.accent || "#111", ink: designed.design?.ink || "#111", bg: designed.design?.bg || "#fff", title: slide.title }), alt: slide.title, credit: "Deck artwork" };
         }
       }
       const deck = await persistDesignedDeck(user.id, body.prompt, designed, body.size);

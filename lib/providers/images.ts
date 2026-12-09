@@ -31,6 +31,8 @@ export async function generateImage(args: {
   const ratio = SIZE[args.ratio ?? "1:1"] ?? SIZE["1:1"];
   args.onStatus?.(`Calling ${PROVIDERS[args.provider]?.label || args.provider}`);
   try {
+    if (args.provider === "groq") throw new ProviderError("Groq has no image models.", 400, "groq", false);
+    if (args.provider === "nvidia") return await nvidiaImage(args, fetchImpl, ratio);
     if (args.provider === "google") return await geminiImage(args, fetchImpl, args.ratio ?? "1:1");
     if (args.provider === "fal") return await falImage(args, fetchImpl, ratio);
     if (args.provider === "replicate") return await replicateImage(args, fetchImpl);
@@ -220,20 +222,138 @@ async function geminiImage(
     if (!encoded) throw new ProviderError("Imagen returned no image.", 502, "google", true);
     return { mime: json.predictions?.[0]?.mimeType || "image/png", bytes: Buffer.from(encoded, "base64"), prompt: args.prompt };
   }
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(args.modelId)}:generateContent`;
-  const response = await fetchImpl(url, {
+  const modelId = geminiImageModelId(args.modelId);
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent`;
+  const key = unpackCredential(args.key).key;
+  const body = {
+    contents: [{ role: "user", parts: [{ text: args.prompt }] }],
+    generationConfig: { responseModalities: ["TEXT", "IMAGE"], imageConfig: { aspectRatio: aspect } },
+  };
+  let response = await fetchImpl(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json", "x-goog-api-key": args.key },
-    body: JSON.stringify({
-      contents: [{ role: "user", parts: [{ text: args.prompt }] }],
-      generationConfig: { responseModalities: ["IMAGE"] },
-    }),
+    headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+    body: JSON.stringify(body),
     signal: args.signal,
   });
+  if (!response.ok) {
+    response = await fetchImpl(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+      body: JSON.stringify({ ...body, generationConfig: { responseModalities: ["TEXT", "IMAGE"] } }),
+      signal: args.signal,
+    });
+  }
   if (!response.ok) throw await asError(response, args.provider);
   const file = fileFromGemini(await response.json());
   if (!file) throw new ProviderError("Gemini returned no image.", 502, "google", true);
   return { ...file, prompt: args.prompt };
+}
+
+export const GEMINI_IMAGE_MODELS = [
+  "gemini-2.5-flash-image",
+  "gemini-2.0-flash-preview-image-generation",
+  "gemini-2.5-flash-image-preview",
+] as const;
+
+export const NVIDIA_IMAGE_URLS = {
+  flux: "https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-schnell",
+  sdxl: "https://ai.api.nvidia.com/v1/genai/stabilityai/stable-diffusion-xl",
+  sd3: "https://ai.api.nvidia.com/v1/genai/stabilityai/stable-diffusion-3-medium",
+} as const;
+
+export function geminiImageModelId(modelId: string) {
+  const id = modelId.toLowerCase();
+  if (id.includes("imagen")) return modelId;
+  if (/image/.test(id)) return modelId;
+  return GEMINI_IMAGE_MODELS[0];
+}
+
+export function nvidiaImageUrls(modelId: string) {
+  const id = modelId.toLowerCase();
+  if (id.includes("sdxl") || id.includes("stable-diffusion-xl")) return [NVIDIA_IMAGE_URLS.sdxl, NVIDIA_IMAGE_URLS.flux, NVIDIA_IMAGE_URLS.sd3];
+  if (id.includes("sd3") || id.includes("stable-diffusion-3")) return [NVIDIA_IMAGE_URLS.sd3, NVIDIA_IMAGE_URLS.flux, NVIDIA_IMAGE_URLS.sdxl];
+  return [NVIDIA_IMAGE_URLS.flux, NVIDIA_IMAGE_URLS.sdxl, NVIDIA_IMAGE_URLS.sd3];
+}
+
+export async function nvidiaImage(
+  args: { provider?: ProviderId; modelId: string; key: string; prompt: string; seed?: number; signal?: AbortSignal },
+  fetchImpl: FetchLike,
+  ratio: { width: number; height: number } = SIZE["1:1"],
+): Promise<GeneratedFile> {
+  const key = unpackCredential(args.key).key;
+  const seed = Number.isFinite(args.seed) ? Math.max(0, Math.floor(args.seed as number)) : 0;
+  const errors: string[] = [];
+  for (const url of nvidiaImageUrls(args.modelId)) {
+    const flux = url.includes("flux");
+    const bodies = flux
+      ? [
+          { prompt: args.prompt, height: 1024, width: 1024, cfg_scale: 0, mode: "base", samples: 1, seed, steps: 4 },
+          { prompt: args.prompt, seed, width: 1024, height: 1024 },
+        ]
+      : [
+          { prompt: args.prompt, seed, width: Math.min(1024, ratio.width), height: Math.min(1024, ratio.height) },
+          { text_prompts: [{ text: args.prompt, weight: 1 }], seed, cfg_scale: 5, steps: 25 },
+        ];
+    for (const body of bodies) {
+      const response = await fetchImpl(url, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${key}`, Accept: "application/json", "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        signal: args.signal,
+      });
+      if (!response.ok) {
+        errors.push(`${url} ${response.status}`);
+        if (response.status === 401 || response.status === 403) throw await asError(response, "nvidia");
+        continue;
+      }
+      const file = bytesFromImagePayload(await response.json());
+      if (file) return { ...file, prompt: args.prompt };
+      errors.push(`${url} empty image`);
+    }
+  }
+  throw new ProviderError(`NVIDIA returned no image. ${errors.join("; ")}`.trim(), 502, "nvidia", true);
+}
+
+export function pollinationsUrl(prompt: string, width = 1024, height = 1024) {
+  const encoded = encodeURIComponent(prompt.replace(/\s+/g, " ").trim().slice(0, 400) || "image");
+  return `https://image.pollinations.ai/prompt/${encoded}?width=${width}&height=${height}&nologo=true&model=flux`;
+}
+
+export async function pollinationsImage(
+  args: { prompt: string; ratio?: string; signal?: AbortSignal },
+  fetchImpl: FetchLike = fetch,
+): Promise<GeneratedFile> {
+  const size = SIZE[args.ratio ?? "1:1"] ?? SIZE["1:1"];
+  const url = pollinationsUrl(args.prompt, size.width, size.height);
+  const response = await fetchImpl(url, {
+    headers: { Accept: "image/*,application/octet-stream", "User-Agent": "KibotAI/0.1" },
+    signal: args.signal,
+  });
+  if (!response.ok) throw new ProviderError(`Pollinations returned ${response.status}.`, response.status, "pollinations", true);
+  const bytes = Buffer.from(await response.arrayBuffer());
+  const mime = sniffImage(bytes) || (response.headers.get("content-type") || "").split(";")[0].trim();
+  if (!sniffImage(bytes)) throw new ProviderError("Pollinations did not return an image file.", 502, "pollinations", true);
+  return { mime: mime.startsWith("image/") ? mime : "image/jpeg", bytes, prompt: args.prompt };
+}
+
+export function bytesFromImagePayload(json: unknown): { mime: string; bytes: Buffer } | null {
+  if (!json || typeof json !== "object") return null;
+  const row = json as Record<string, unknown>;
+  const artifacts = Array.isArray(row.artifacts) ? row.artifacts : Array.isArray(row.data) ? row.data : [];
+  for (const item of artifacts) {
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    const encoded = rec.base64 || rec.b64_json || rec.b64Json;
+    if (typeof encoded === "string" && encoded.length > 32) {
+      const raw = encoded.replace(/^data:image\/[a-zA-Z+]+;base64,/, "");
+      return { mime: "image/png", bytes: Buffer.from(raw, "base64") };
+    }
+  }
+  if (typeof row.image === "string" && row.image.length > 32) {
+    const raw = row.image.replace(/^data:image\/[a-zA-Z+]+;base64,/, "");
+    return { mime: "image/png", bytes: Buffer.from(raw, "base64") };
+  }
+  return null;
 }
 
 async function falImage(args: { modelId: string; key: string; prompt: string; signal?: AbortSignal }, fetchImpl: FetchLike, ratio: { width: number; height: number }) {
@@ -278,9 +398,10 @@ async function fileFromImageJson(json: unknown, fetchImpl: FetchLike) {
 }
 
 function fileFromGemini(json: unknown) {
-  const row = json as { candidates?: { content?: { parts?: { inlineData?: { mimeType?: string; data?: string } }[] } }[] };
+  const row = json as { candidates?: { content?: { parts?: Record<string, unknown>[] } }[] };
   for (const part of row.candidates?.[0]?.content?.parts ?? []) {
-    if (part.inlineData?.data) return { mime: part.inlineData.mimeType || "image/png", bytes: Buffer.from(part.inlineData.data, "base64") };
+    const inline = (part.inlineData || part.inline_data) as { mimeType?: string; mime_type?: string; data?: string } | undefined;
+    if (inline?.data) return { mime: inline.mimeType || inline.mime_type || "image/png", bytes: Buffer.from(inline.data, "base64") };
   }
   return null;
 }

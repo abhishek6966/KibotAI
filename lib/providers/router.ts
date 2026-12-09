@@ -65,7 +65,7 @@ export function fallbackModels(models: ClassifiedModel[], primary: ClassifiedMod
 }
 
 export function imageModelCandidates(models: ClassifiedModel[], activeProviders: ReadonlySet<string>) {
-  const ranked = rankModels(models, "images").filter((model) => activeProviders.has(model.provider));
+  const ranked = rankModels(models, "images").filter((model) => model.provider !== "groq" && activeProviders.has(model.provider));
   return [
     ...ranked.filter((model) => !/preview/i.test(model.modelId)),
     ...ranked.filter((model) => /preview/i.test(model.modelId)),

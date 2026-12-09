@@ -1,6 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" role="img" aria-label="Harbor window">
-  <rect width="800" height="800" fill="#E7EEF2"/>
-  <rect x="180" y="120" width="440" height="520" rx="24" fill="#F7FBFC" stroke="#1F2933" stroke-width="8"/>
-  <path d="M200 420c60-40 120-20 180 10 70 34 130 10 200-30v210H200z" fill="#8FB8C9"/>
-  <circle cx="520" cy="220" r="36" fill="#F4C56D"/>
-</svg>

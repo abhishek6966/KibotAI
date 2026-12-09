@@ -31,6 +31,10 @@ export const PROVIDERS: Record<ProviderId, ProviderSpec> = {
     modelsUrl: (key) => `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}&pageSize=100`,
     auth: "query",
     keyPage: "https://aistudio.google.com/apikey",
+    fallbackModels: [
+      { id: "gemini-2.5-flash-image", name: "Gemini 2.5 Flash Image", typeHint: "image" },
+      { id: "gemini-2.0-flash-preview-image-generation", name: "Gemini 2.0 Flash Preview Image Generation", typeHint: "image" },
+    ],
   },
   groq: {
     id: "groq",

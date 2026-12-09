@@ -140,10 +140,11 @@ flowchart LR
 
 <p align="center">
   The Windows installer is about 164 MB, so it is not in git. After a release is published, the file is attached to GitHub Releases.<br/>
+  <strong>Replace <code>OWNER/REPO</code> with the GitHub repository before you rely on this link.</strong>
 </p>
 
 <p align="center">
-  <a href="https://github.com/abhishek6966/KibotAI/releases/download/v0.1.0/KibotAI.Setup.0.1.0.exe"><img alt="Download KibotAI Setup 0.1.0" src="https://img.shields.io/badge/Download-KibotAI%20Setup%200.1.0-111827?style=for-the-badge" /></a>
+  <a href="https://github.com/OWNER/REPO/releases/latest/download/KibotAI.Setup.0.1.0.exe"><img alt="Download KibotAI Setup 0.1.0" src="https://img.shields.io/badge/Download-KibotAI%20Setup%200.1.0-111827?style=for-the-badge" /></a>
 </p>
 
 The installer is not code-signed. Windows SmartScreen may say the app is unrecognized until a certificate is attached. Upload steps are in [docs/RELEASING.md](docs/RELEASING.md).
