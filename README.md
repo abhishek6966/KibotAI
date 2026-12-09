@@ -82,9 +82,7 @@ Next.js 15, React 19, Prisma 6, SQLite locally and Postgres when hosted, Tailwin
 
 The Windows installer is about 164 MB, so it is not in git. After a release is published, the file is attached to GitHub Releases.
 
-**Replace `OWNER/REPO` with the GitHub repository before you rely on this link.**
-
-[Download KibotAI Setup 0.1.0](https://github.com/OWNER/REPO/releases/latest/download/KibotAI.Setup.0.1.0.exe)
+[Download KibotAI Setup 0.1.0](https://github.com/abhishek6966/KibotAI/releases/download/v0.1.0/KibotAI.Setup.0.1.0.exe)
 
 <details>
 <summary>Unsigned build and SmartScreen</summary>
