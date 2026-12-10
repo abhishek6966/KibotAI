@@ -1,5 +1,18 @@
 # Changelog
 
+## Build 7 — Fast installer
+
+The Windows NSIS installer was slow because `extraResources` copied `.next/standalone` as thousands of loose files, then copied `standalone/node_modules` again. NSIS extracted each file and Windows Defender scanned each one.
+
+- Removed the duplicate `standalone/node_modules` extraResources entry.
+- The Next.js server is packed as a single `standalone.tgz` (pruned maps, markdown, tests, Linux/macOS Prisma engines, and non-win32-x64 sharp/onnx binaries).
+- NSIS now ships that one archive. On first launch the app unpacks it into `%APPDATA%\KibotAI\runtime\standalone` with the existing splash/progress UI, and re-extracts only when the app version or archive size changes.
+- Default Windows build is NSIS only (`portable` and `msi` dropped). Compression is `normal`; NSIS `differentialPackage` is off.
+
+Before (Build 6 installer): 2,882 loose files under `resources/standalone`, **2,887** files under `resources`, **2,958** files in `win-unpacked`, NSIS setup **156 MB** (163,555,666 bytes). Duplicate extraResources copy of `node_modules` (2,186 files) at pack time.
+
+After: **7** files under `resources` (`app.asar`, `elevate.exe`, `helper.mjs`, `policy.mjs`, `schema.sql`, `standalone.tgz`, `standalone.meta.json`), **78** files in `win-unpacked`. Packed server is **2,855 files / 71 MB** inside a **24 MB** tarball. NSIS setup **130 MB** (135,808,383 bytes). First-launch extract on this VM was **0.5 s**. Windows Defender install time was not measured here (Linux builder).
+
 ## Build 6 — Real studios (this commit)
 
 Sheets is no longer a static three-row demo. “Ask for a linen price list” used to paint an unevaluated `=B2*C2` string and a download button that was not a real workbook. The grid now evaluates formulas, holds multiple sheets, and round-trips xlsx/csv/PDF.

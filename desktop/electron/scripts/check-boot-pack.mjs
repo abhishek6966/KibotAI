@@ -42,6 +42,10 @@ export function missingFromPack() {
     if (!packed) missing.push(file);
   }
   if (!resources.has("helper.mjs") || !resources.has("policy.mjs")) missing.push("extraResources helper.mjs/policy.mjs");
+  if (!resources.has("standalone.tgz")) missing.push("extraResources standalone.tgz");
+  if ([...resources].some((item) => item === "standalone" || item.startsWith("standalone/"))) {
+    missing.push("loose standalone extraResources (ship one archive)");
+  }
   return missing;
 }
 

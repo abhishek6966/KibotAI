@@ -12,7 +12,7 @@
     "dev": "electron .",
     "start": "electron .",
     "icons": "node scripts/icon.mjs",
-    "dist:win": "npm run icons && electron-builder --win nsis msi --publish never",
+    "dist:win": "npm run icons && electron-builder --win nsis --x64 --publish never",
     "dist:mac": "npm run icons && electron-builder --mac dmg --publish never",
     "dist:linux": "npm run icons && electron-builder --linux AppImage --publish never"
   },
@@ -27,6 +27,8 @@
     "appId": "app.kibotai.desktop",
     "productName": "KibotAI",
     "asar": true,
+    "compression": "normal",
+    "beforePack": "scripts/before-pack.cjs",
     "afterPack": "scripts/after-pack.cjs",
     "directories": {
       "output": "dist"
@@ -37,6 +39,7 @@
       "offline.html",
       "logic.mjs",
       "host-server.mjs",
+      "standalone-archive.mjs",
       "prepare-data.mjs",
       "migrate-sqlite.mjs",
       "schema.sql",
@@ -48,22 +51,20 @@
       { "from": "../helper.mjs", "to": "helper.mjs" },
       { "from": "../policy.mjs", "to": "policy.mjs" },
       { "from": "schema.sql", "to": "schema.sql" },
-      { "from": "../../.next/standalone", "to": "standalone" },
-      { "from": "../../.next/standalone/node_modules", "to": "standalone/node_modules" },
-      { "from": "../../.next/static", "to": "standalone/.next/static" },
-      { "from": "../../public", "to": "standalone/public" }
+      { "from": "build/standalone.tgz", "to": "standalone.tgz" },
+      { "from": "build/standalone.meta.json", "to": "standalone.meta.json" }
     ],
     "win": {
       "icon": "build/icon.ico",
       "signExecutable": false,
       "target": [
-        { "target": "nsis", "arch": ["x64"] },
-        { "target": "portable", "arch": ["x64"] }
+        { "target": "nsis", "arch": ["x64"] }
       ]
     },
     "nsis": {
       "oneClick": false,
       "perMachine": false,
+      "differentialPackage": false,
       "allowToChangeInstallationDirectory": true,
       "allowElevation": true,
       "createDesktopShortcut": "always",
@@ -73,13 +74,6 @@
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico",
       "installerHeaderIcon": "build/installerHeader.bmp"
-    },
-    "msi": {
-      "oneClick": false,
-      "perMachine": false,
-      "createDesktopShortcut": true,
-      "createStartMenuShortcut": true,
-      "shortcutName": "KibotAI"
     },
     "mac": {
       "icon": "build/icon.png",

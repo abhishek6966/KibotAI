@@ -13,7 +13,7 @@ function run(command, args, cwd = root) {
 if (!existsSync(path.join(root, "node_modules"))) run("npm", ["install"]);
 if (!existsSync(path.join(root, "desktop", "electron", "node_modules"))) run("npm", ["install"], path.join(root, "desktop", "electron"));
 run("npm", ["run", "build"]);
-run("npx", ["electron-builder", "--win", "nsis", "portable", "--publish", "never"], path.join(root, "desktop", "electron"));
+run("npx", ["electron-builder", "--win", "nsis", "--x64", "--publish", "never"], path.join(root, "desktop", "electron"));
 
 const dist = path.join(root, "desktop", "electron", "dist");
 const out = process.env.KIBOTAI_ARTIFACT_DIR || "/opt/cursor/artifacts";

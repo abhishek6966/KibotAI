@@ -260,11 +260,11 @@ async function waitForServer(port) {
   return false;
 }
 
-function startServer(env, port) {
+function startServer(env, port, standaloneDir) {
   if (app.isPackaged) {
-    const serverJs = path.join(process.resourcesPath, 'standalone', 'server.js');
+    const serverJs = path.join(standaloneDir, 'server.js');
     serverChild = spawn(process.execPath, [serverJs], {
-      cwd: path.dirname(serverJs),
+      cwd: standaloneDir,
       env: { ...env, ELECTRON_RUN_AS_NODE: '1', PORT: String(port), HOSTNAME: HOST },
       stdio: ['ignore', 'ignore', 'pipe'],
     });
@@ -311,6 +311,26 @@ async function bootServer(token) {
     splash('Updating database…', 0.42);
     prepare.ensureDatabase(prepare.databasePath(dataRoot), readFileSync(schemaFile, 'utf8'));
   }
+  let standaloneDir = '';
+  if (app.isPackaged) {
+    const archive = path.join(process.resourcesPath, 'standalone.tgz');
+    if (!existsSync(archive)) throw new Error('standalone.tgz is missing from the install.');
+    standaloneDir = path.join(dataRoot, 'runtime', 'standalone');
+    const unpack = await import('./standalone-archive.mjs');
+    let total = 1;
+    try {
+      total = Math.max(1, Number(JSON.parse(readFileSync(path.join(process.resourcesPath, 'standalone.meta.json'), 'utf8')).files) || 1);
+    } catch (_err) {
+      total = 1;
+    }
+    splash('Unpacking KibotAI…', 0.22);
+    await unpack.ensureStandalone({
+      archive,
+      dest: standaloneDir,
+      stamp: unpack.runtimeStamp(app.getVersion(), archive),
+      onProgress: (files) => splash('Unpacking KibotAI…', 0.22 + 0.36 * Math.min(1, files / total)),
+    });
+  }
   splash('Starting KibotAI…', 0.68);
   const env = {
     ...process.env,
@@ -329,7 +349,7 @@ async function bootServer(token) {
     if (await portIsOpen(chosen)) {
       // Another packaged launch should not start a second server.
     } else {
-      startServer(env, chosen);
+      startServer(env, chosen, standaloneDir);
     }
   }
   const up = await waitForServer(chosen);

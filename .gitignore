@@ -51,3 +51,6 @@ playwright-report/
 # desktop installers and electron-builder output (upload the exe to GitHub Releases)
 *.exe
 desktop/electron/dist/
+desktop/electron/build/standalone.tgz
+desktop/electron/build/standalone.meta.json
+desktop/electron/build/.standalone-stage/
